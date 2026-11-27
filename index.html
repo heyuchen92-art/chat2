@@ -6,246 +6,94 @@
   <title>聊天室</title>
   <style>
     * { margin: 0; padding: 0; box-sizing: border-box; }
-    body { font-family: 'Microsoft YaHei', sans-serif; background: #f0f2f5; height: 100vh; }
+    body { font-family: 'Microsoft YaHei', sans-serif; background: #f0f2f5; height: 100vh; display: flex; justify-content: center; align-items: center; }
     
-    .container { display: flex; height: 100vh; }
+    .login-container { background: white; padding: 40px; border-radius: 12px; box-shadow: 0 4px 20px rgba(0,0,0,0.1); text-align: center; }
+    .login-container h2 { margin-bottom: 20px; color: #333; }
+    .login-container input { width: 250px; padding: 10px; margin-bottom: 15px; border: 1px solid #ddd; border-radius: 6px; font-size: 14px; }
+    .login-container button { width: 250px; padding: 10px; background: #4CAF50; color: white; border: none; border-radius: 6px; font-size: 16px; cursor: pointer; }
+    .login-container button:hover { background: #45a049; }
     
-    .chat-main { flex: 1; display: flex; flex-direction: column; }
+    .chat-container { display: none; width: 100%; max-width: 900px; height: 90vh; background: white; border-radius: 12px; box-shadow: 0 4px 20px rgba(0,0,0,0.1); flex-direction: column; }
+    .chat-header { background: #4CAF50; color: white; padding: 15px 20px; border-radius: 12px 12px 0 0; display: flex; justify-content: space-between; align-items: center; }
+    .chat-header h3 { font-size: 18px; }
+    .online-users { font-size: 14px; opacity: 0.9; }
     
-    .chat-header {
-      background: #2c3e50; color: white; padding: 15px 20px;
-      display: flex; justify-content: space-between; align-items: center;
-    }
-    .chat-header h2 { font-size: 18px; }
-    .chat-header .online-count { font-size: 14px; color: #95a5a6; }
+    .chat-body { display: flex; flex: 1; overflow: hidden; }
+    .message-area { flex: 1; padding: 20px; overflow-y: auto; background: #f9f9f9; }
+    .user-panel { width: 200px; border-left: 1px solid #eee; padding: 15px; overflow-y: auto; background: white; }
+    .user-panel h4 { margin-bottom: 10px; color: #666; font-size: 14px; }
+    .user-item { padding: 8px 10px; margin-bottom: 5px; background: #f5f5f5; border-radius: 6px; font-size: 13px; display: flex; justify-content: space-between; align-items: center; }
+    .user-item .role-badge { font-size: 11px; padding: 2px 6px; border-radius: 3px; }
+    .role-super_admin { background: #ff9800; color: white; }
+    .role-admin { background: #2196F3; color: white; }
+    .role-user { background: #9e9e9e; color: white; }
     
-    .chat-messages {
-      flex: 1; overflow-y: auto; padding: 20px;
-      background: white; display: flex; flex-direction: column; gap: 10px;
-    }
+    .message { margin-bottom: 12px; padding: 10px 15px; border-radius: 8px; max-width: 70%; }
+    .message.system { background: #e3f2fd; color: #1565c0; text-align: center; margin: 10px auto; font-size: 13px; }
+    .message.chat { background: white; box-shadow: 0 1px 3px rgba(0,0,0,0.1); }
+    .message.private { background: #fff3e0; border-left: 3px solid #ff9800; }
+    .message .meta { font-size: 12px; color: #999; margin-bottom: 4px; }
+    .message .meta .nickname { font-weight: bold; color: #333; }
+    .message .meta .role-tag { font-size: 10px; padding: 1px 4px; border-radius: 3px; margin-left: 5px; }
+    .message .content { font-size: 14px; line-height: 1.5; word-break: break-all; }
     
-    .message {
-      max-width: 70%; padding: 10px 15px; border-radius: 10px;
-      font-size: 14px; line-height: 1.5; word-wrap: break-word;
-    }
-    .message.system {
-      align-self: center; background: #f8f9fa; color: #6c757d;
-      font-size: 12px; padding: 5px 15px; border-radius: 20px;
-    }
-    .message.user { background: #e3f2fd; align-self: flex-start; }
-    .message.mine { background: #dcf8c6; align-self: flex-end; }
-    .message .meta { font-size: 11px; color: #999; margin-bottom: 4px; }
-    .message .role-tag {
-      display: inline-block; font-size: 10px; padding: 1px 6px;
-      border-radius: 10px; margin-left: 5px; vertical-align: middle;
-    }
-    .role-tag.superadmin { background: #ff6b6b; color: white; }
-    .role-tag.admin { background: #ffd93d; color: #333; }
+    .chat-input { padding: 15px 20px; border-top: 1px solid #eee; display: flex; gap: 10px; }
+    .chat-input input { flex: 1; padding: 10px; border: 1px solid #ddd; border-radius: 6px; font-size: 14px; }
+    .chat-input button { padding: 10px 20px; background: #4CAF50; color: white; border: none; border-radius: 6px; cursor: pointer; }
+    .chat-input button:hover { background: #45a049; }
     
-    .chat-input {
-      padding: 15px; background: white; border-top: 1px solid #e0e0e0;
-      display: flex; gap: 10px;
-    }
-    .chat-input input {
-      flex: 1; padding: 10px 15px; border: 1px solid #ddd;
-      border-radius: 20px; font-size: 14px; outline: none;
-    }
-    .chat-input input:focus { border-color: #4a90d9; }
-    .chat-input button {
-      padding: 10px 25px; background: #4a90d9; color: white;
-      border: none; border-radius: 20px; cursor: pointer; font-size: 14px;
-    }
-    .chat-input button:hover { background: #357abd; }
-    
-    .sidebar {
-      width: 300px; background: white; border-left: 1px solid #e0e0e0;
-      display: flex; flex-direction: column;
-    }
-    
-    .user-list { flex: 1; overflow-y: auto; padding: 15px; }
-    .user-list h3 { font-size: 14px; color: #666; margin-bottom: 10px; }
-    .user-item {
-      display: flex; align-items: center; padding: 8px 10px;
-      border-radius: 8px; cursor: pointer; transition: background 0.2s;
-    }
-    .user-item:hover { background: #f5f5f5; }
-    .user-item .avatar {
-      width: 32px; height: 32px; border-radius: 50%;
-      background: #4a90d9; color: white; display: flex;
-      align-items: center; justify-content: center;
-      font-size: 14px; margin-right: 10px; flex-shrink: 0;
-    }
-    .user-item .nickname { flex: 1; font-size: 14px; }
-    .user-item .role-badge {
-      font-size: 10px; padding: 2px 8px; border-radius: 10px;
-      margin-left: 5px;
-    }
-    .role-badge.superadmin { background: #ff6b6b; color: white; }
-    .role-badge.admin { background: #ffd93d; color: #333; }
-    
-    .admin-panel {
-      border-top: 1px solid #e0e0e0; padding: 15px;
-      background: #fafafa; max-height: 300px; overflow-y: auto;
-    }
-    .admin-panel h3 { font-size: 14px; color: #666; margin-bottom: 10px; }
-    .admin-panel .admin-user-item {
-      display: flex; align-items: center; justify-content: space-between;
-      padding: 6px 0; font-size: 13px;
-    }
-    .admin-panel button {
-      padding: 4px 10px; font-size: 12px; border: none;
-      border-radius: 5px; cursor: pointer; margin-left: 5px;
-    }
-    .btn-mute { background: #ff9800; color: white; }
-    .btn-unmute { background: #4caf50; color: white; }
-    .btn-admin { background: #2196f3; color: white; }
-    .btn-revoke { background: #f44336; color: white; }
-    
-    .private-window {
-      position: fixed; bottom: 20px; right: 320px;
-      width: 320px; height: 400px; background: white;
-      border-radius: 10px; box-shadow: 0 5px 20px rgba(0,0,0,0.2);
-      display: flex; flex-direction: column; z-index: 1000;
-    }
-    .private-window .header {
-      background: #2c3e50; color: white; padding: 10px 15px;
-      border-radius: 10px 10px 0 0; display: flex;
-      justify-content: space-between; align-items: center;
-    }
-    .private-window .header button {
-      background: none; border: none; color: white;
-      font-size: 18px; cursor: pointer;
-    }
-    .private-window .messages {
-      flex: 1; overflow-y: auto; padding: 10px;
-      display: flex; flex-direction: column; gap: 8px;
-    }
-    .private-window .messages .msg {
-      max-width: 80%; padding: 8px 12px; border-radius: 8px;
-      font-size: 13px; word-wrap: break-word;
-    }
-    .private-window .messages .msg.sent {
-      background: #dcf8c6; align-self: flex-end;
-    }
-    .private-window .messages .msg.received {
-      background: #e3f2fd; align-self: flex-start;
-    }
-    .private-window .input-area {
-      padding: 10px; border-top: 1px solid #e0e0e0;
-      display: flex; gap: 8px;
-    }
-    .private-window .input-area input {
-      flex: 1; padding: 8px 12px; border: 1px solid #ddd;
-      border-radius: 15px; font-size: 13px; outline: none;
-    }
-    .private-window .input-area button {
-      padding: 8px 15px; background: #4a90d9; color: white;
-      border: none; border-radius: 15px; cursor: pointer;
-    }
-    
-    .modal-overlay {
-      position: fixed; top: 0; left: 0; right: 0; bottom: 0;
-      background: rgba(0,0,0,0.5); display: flex;
-      align-items: center; justify-content: center; z-index: 2000;
-    }
-    .modal {
-      background: white; padding: 30px; border-radius: 10px;
-      width: 350px; text-align: center;
-    }
-    .modal h3 { margin-bottom: 20px; color: #333; }
-    .modal input {
-      width: 100%; padding: 10px; margin-bottom: 10px;
-      border: 1px solid #ddd; border-radius: 5px; font-size: 14px;
-    }
-    .modal button {
-      width: 100%; padding: 10px; background: #4a90d9; color: white;
-      border: none; border-radius: 5px; cursor: pointer; font-size: 14px;
-      margin-top: 5px;
-    }
-    .modal .error { color: #f44336; font-size: 13px; margin-top: 10px; }
-    
-    .nickname-modal {
-      position: fixed; top: 0; left: 0; right: 0; bottom: 0;
-      background: rgba(0,0,0,0.5); display: flex;
-      align-items: center; justify-content: center; z-index: 3000;
-    }
+    .admin-panel { display: none; padding: 10px 20px; background: #fff8e1; border-top: 1px solid #ffcc80; }
+    .admin-panel input, .admin-panel select { padding: 6px; margin-right: 5px; border: 1px solid #ddd; border-radius: 4px; font-size: 13px; }
+    .admin-panel button { padding: 6px 12px; background: #ff9800; color: white; border: none; border-radius: 4px; cursor: pointer; font-size: 13px; }
   </style>
 </head>
 <body>
-  <!-- 昵称输入弹窗 -->
-  <div class="nickname-modal" id="nicknameModal">
-    <div class="modal">
-      <h3>欢迎来到聊天室</h3>
-      <input type="text" id="nicknameInput" placeholder="请输入您的昵称" maxlength="20">
-      <button onclick="joinChat()">进入聊天室</button>
-    </div>
+  <!-- 登录界面 -->
+  <div class="login-container" id="loginContainer">
+    <h2>💬 聊天室</h2>
+    <input type="text" id="nicknameInput" placeholder="请输入昵称" maxlength="20">
+    <br>
+    <button onclick="joinChat()">进入聊天室</button>
   </div>
 
-  <!-- 管理员登录弹窗 -->
-  <div class="modal-overlay" id="adminLoginModal" style="display:none;">
-    <div class="modal">
-      <h3>管理员登录</h3>
-      <input type="text" id="adminUsername" placeholder="用户名">
-      <input type="password" id="adminPassword" placeholder="密码">
-      <button onclick="adminLogin()">登录</button>
-      <button onclick="closeAdminLogin()" style="background:#999;">取消</button>
-      <div class="error" id="adminLoginError"></div>
+  <!-- 聊天界面 -->
+  <div class="chat-container" id="chatContainer">
+    <div class="chat-header">
+      <h3>💬 聊天室</h3>
+      <span class="online-users" id="onlineCount">在线: 0</span>
     </div>
-  </div>
-
-  <!-- 主界面 -->
-  <div class="container" id="mainContainer" style="display:none;">
-    <div class="chat-main">
-      <div class="chat-header">
-        <h2>公共聊天室</h2>
-        <div>
-          <span class="online-count" id="onlineCount">在线: 0</span>
-          <span style="margin-left:15px;" id="myRole"></span>
-          <button onclick="showAdminLogin()" style="margin-left:15px; padding:5px 10px; background:#e74c3c; color:white; border:none; border-radius:5px; cursor:pointer;">管理员登录</button>
-        </div>
-      </div>
-      
-      <div class="chat-messages" id="chatMessages"></div>
-      
-      <div class="chat-input">
-        <input type="text" id="chatInput" placeholder="输入消息，Enter 发送" onkeydown="if(event.key==='Enter')sendMessage()">
-        <button onclick="sendMessage()">发送</button>
-      </div>
-    </div>
-
-    <div class="sidebar">
-      <div class="user-list">
-        <h3>在线用户</h3>
+    <div class="chat-body">
+      <div class="message-area" id="messageArea"></div>
+      <div class="user-panel">
+        <h4>在线用户</h4>
         <div id="userList"></div>
       </div>
-      
-      <div class="admin-panel" id="adminPanel" style="display:none;">
-        <h3>管理面板</h3>
-        <div id="adminUserList"></div>
-      </div>
     </div>
-  </div>
-
-  <!-- 私信窗口 -->
-  <div class="private-window" id="privateWindow" style="display:none;">
-    <div class="header">
-      <span id="privateTargetName">私信</span>
-      <button onclick="closePrivateWindow()">×</button>
+    <div class="admin-panel" id="adminPanel">
+      <input type="text" id="adminTarget" placeholder="目标用户">
+      <select id="banDuration">
+        <option value="10">10秒</option>
+        <option value="60">1分钟</option>
+        <option value="300">5分钟</option>
+        <option value="3600">1小时</option>
+        <option value="permanent">永久</option>
+      </select>
+      <button onclick="banUser()">禁言</button>
+      <button onclick="unbanUser()">解除禁言</button>
+      <button onclick="setAdmin()">设为管理员</button>
     </div>
-    <div class="messages" id="privateMessages"></div>
-    <div class="input-area">
-      <input type="text" id="privateInput" placeholder="输入私信内容..." onkeydown="if(event.key==='Enter')sendPrivateMessage()">
-      <button onclick="sendPrivateMessage()">发送</button>
+    <div class="chat-input">
+      <input type="text" id="messageInput" placeholder="输入消息，Enter 发送" onkeydown="if(event.key==='Enter')sendMessage()">
+      <button onclick="sendMessage()">发送</button>
     </div>
   </div>
 
   <script>
-    // ========== 全局变量 ==========
     let socket = null;
-    let myInfo = null;
-    let privateTarget = null;
+    let currentUser = null;
+    let isSuperAdmin = false;
 
-    // ========== 加入聊天室 ==========
     function joinChat() {
       const nickname = document.getElementById('nicknameInput').value.trim();
       if (!nickname) {
@@ -253,8 +101,8 @@
         return;
       }
 
-      // 连接 WebSocket（端口 3001）
-      socket = new WebSocket(`ws://${location.hostname}:3001`);
+      // 使用 location.host 自动获取当前域名和端口，无需手动指定
+      socket = new WebSocket(`ws://${location.host}/ws`);
 
       socket.onopen = () => {
         socket.send(JSON.stringify({ type: 'join_chat', nickname }));
@@ -267,6 +115,7 @@
 
       socket.onclose = () => {
         console.log('连接已关闭');
+        alert('无法连接到服务器，请检查服务是否运行');
       };
 
       socket.onerror = (error) => {
@@ -274,330 +123,157 @@
       };
     }
 
-    // ========== 处理服务器消息 ==========
     function handleServerMessage(data) {
       switch (data.type) {
-        case 'join_error':
-          alert(data.message);
+        case 'join_success':
+          currentUser = { nickname: data.nickname, role: data.role };
+          isSuperAdmin = data.role === 'super_admin';
+          document.getElementById('loginContainer').style.display = 'none';
+          document.getElementById('chatContainer').style.display = 'flex';
+          if (isSuperAdmin) {
+            document.getElementById('adminPanel').style.display = 'block';
+          }
+          addSystemMessage(`欢迎加入聊天室，${data.nickname}！`);
           break;
 
-        case 'self_info':
-          myInfo = data;
-          document.getElementById('nicknameModal').style.display = 'none';
-          document.getElementById('mainContainer').style.display = 'flex';
-          updateMyRole();
+        case 'system':
+          addSystemMessage(data.content);
           break;
 
         case 'chat_message':
-          addMessageToChat(data.message);
-          break;
-
-        case 'message_history':
-          const container = document.getElementById('chatMessages');
-          container.innerHTML = '';
-          data.history.forEach(msg => addMessageToChat(msg));
-          container.scrollTop = container.scrollHeight;
-          break;
-
-        case 'user_list':
-          renderUserList(data.users);
-          document.getElementById('onlineCount').textContent = `在线: ${data.users.length}`;
-          break;
-
-        case 'admin_login_success':
-          myInfo.role = data.role;
-          document.getElementById('adminLoginModal').style.display = 'none';
-          updateMyRole();
-          showAdminPanel();
-          alert('登录成功！您现在是超级管理员');
-          break;
-
-        case 'admin_login_error':
-          document.getElementById('adminLoginError').textContent = data.message;
-          break;
-
-        case 'role_changed':
-          myInfo.role = data.role;
-          updateMyRole();
-          if (data.role === 'admin' || data.role === 'superadmin') {
-            showAdminPanel();
-          } else {
-            document.getElementById('adminPanel').style.display = 'none';
-          }
-          break;
-
-        case 'permission_error':
-          alert(data.message);
-          break;
-
-        case 'muted':
-          const text = data.until === -1 ? '永久' : '一段时间';
-          alert(`您已被禁言（${text}）`);
-          break;
-
-        case 'unmuted':
-          alert('您已被解除禁言');
-          break;
-
-        case 'mute_notice':
-          alert(data.message);
+          addChatMessage(data);
           break;
 
         case 'private_message':
-          if (privateTarget && privateTarget.id === data.message.senderId) {
-            addPrivateMessage(data.message, false);
-          } else {
-            alert(`收到来自 ${data.message.senderNickname} 的私信: ${data.message.content}`);
-          }
+          addPrivateMessage(data);
           break;
 
-        case 'private_message_sent':
-          if (privateTarget && privateTarget.id === data.message.receiverId) {
-            addPrivateMessage(data.message, true);
-          }
+        case 'user_list':
+          updateUserList(data.users);
           break;
 
-        case 'private_history':
-          if (privateTarget && privateTarget.id === data.targetUserId) {
-            const container = document.getElementById('privateMessages');
-            container.innerHTML = '';
-            data.history.forEach(msg => {
-              addPrivateMessage(msg, msg.senderId === myInfo.id);
-            });
-            container.scrollTop = container.scrollHeight;
-          }
+        case 'error':
+          alert(data.content);
           break;
 
-        case 'private_error':
-          alert(data.message);
-          break;
-
-        case 'admin_error':
-          alert(data.message);
+        case 'admin_login_success':
+          document.getElementById('adminPanel').style.display = 'block';
           break;
       }
     }
 
-    // ========== 发送公共消息 ==========
     function sendMessage() {
-      const input = document.getElementById('chatInput');
+      const input = document.getElementById('messageInput');
       const content = input.value.trim();
-      if (!content) return;
+      if (!content || !socket) return;
+
       socket.send(JSON.stringify({ type: 'chat_message', content }));
       input.value = '';
     }
 
-    // ========== 渲染消息 ==========
-    function addMessageToChat(msg) {
-      const container = document.getElementById('chatMessages');
+    function banUser() {
+      const target = document.getElementById('adminTarget').value.trim();
+      const duration = document.getElementById('banDuration').value;
+      if (!target) { alert('请输入目标用户'); return; }
+      socket.send(JSON.stringify({ type: 'ban_user', nickname: target, duration }));
+    }
+
+    function unbanUser() {
+      const target = document.getElementById('adminTarget').value.trim();
+      if (!target) { alert('请输入目标用户'); return; }
+      socket.send(JSON.stringify({ type: 'unban_user', nickname: target }));
+    }
+
+    function setAdmin() {
+      const target = document.getElementById('adminTarget').value.trim();
+      if (!target) { alert('请输入目标用户'); return; }
+      socket.send(JSON.stringify({ type: 'set_admin', nickname: target }));
+    }
+
+    function addSystemMessage(content) {
+      const area = document.getElementById('messageArea');
       const div = document.createElement('div');
+      div.className = 'message system';
+      div.textContent = content;
+      area.appendChild(div);
+      area.scrollTop = area.scrollHeight;
+    }
 
-      if (msg.type === 'system') {
-        div.className = 'message system';
-        div.textContent = msg.content;
-      } else {
-        const isMine = msg.userId === myInfo?.id;
-        div.className = `message user${isMine ? ' mine' : ''}`;
-
-        const meta = document.createElement('div');
-        meta.className = 'meta';
-        meta.textContent = msg.nickname;
-
-        if (msg.role === 'superadmin') {
-          const tag = document.createElement('span');
-          tag.className = 'role-tag superadmin';
-          tag.textContent = '超级管理员';
-          meta.appendChild(tag);
-        } else if (msg.role === 'admin') {
-          const tag = document.createElement('span');
-          tag.className = 'role-tag admin';
-          tag.textContent = '管理员';
-          meta.appendChild(tag);
-        }
-
-        div.appendChild(meta);
-
-        const content = document.createElement('div');
-        content.textContent = msg.content;
-        div.appendChild(content);
+    function addChatMessage(data) {
+      const area = document.getElementById('messageArea');
+      const div = document.createElement('div');
+      div.className = 'message chat';
+      
+      const meta = document.createElement('div');
+      meta.className = 'meta';
+      const nickname = document.createElement('span');
+      nickname.className = 'nickname';
+      nickname.textContent = data.nickname;
+      meta.appendChild(nickname);
+      
+      if (data.role && data.role !== 'user') {
+        const roleTag = document.createElement('span');
+        roleTag.className = 'role-tag';
+        roleTag.textContent = data.role === 'super_admin' ? '超级管理员' : '管理员';
+        roleTag.style.background = data.role === 'super_admin' ? '#ff9800' : '#2196F3';
+        roleTag.style.color = 'white';
+        meta.appendChild(roleTag);
       }
-
-      container.appendChild(div);
-      container.scrollTop = container.scrollHeight;
+      
+      const time = document.createElement('span');
+      time.textContent = ' ' + new Date(data.time).toLocaleTimeString();
+      meta.appendChild(time);
+      
+      const content = document.createElement('div');
+      content.className = 'content';
+      content.textContent = data.content;
+      
+      div.appendChild(meta);
+      div.appendChild(content);
+      area.appendChild(div);
+      area.scrollTop = area.scrollHeight;
     }
 
-    // ========== 渲染用户列表 ==========
-    function renderUserList(users) {
-      const container = document.getElementById('userList');
-      container.innerHTML = '';
+    function addPrivateMessage(data) {
+      const area = document.getElementById('messageArea');
+      const div = document.createElement('div');
+      div.className = 'message private';
+      
+      const meta = document.createElement('div');
+      meta.className = 'meta';
+      meta.textContent = `🔒 ${data.from} → ${data.to} (私信)`;
+      
+      const content = document.createElement('div');
+      content.className = 'content';
+      content.textContent = data.content;
+      
+      div.appendChild(meta);
+      div.appendChild(content);
+      area.appendChild(div);
+      area.scrollTop = area.scrollHeight;
+    }
 
+    function updateUserList(users) {
+      const list = document.getElementById('userList');
+      const count = document.getElementById('onlineCount');
+      list.innerHTML = '';
+      count.textContent = `在线: ${users.length}`;
+      
       users.forEach(user => {
-        const item = document.createElement('div');
-        item.className = 'user-item';
-        item.onclick = () => openPrivateWindow(user);
-
-        const avatar = document.createElement('div');
-        avatar.className = 'avatar';
-        avatar.textContent = user.nickname.charAt(0).toUpperCase();
-        item.appendChild(avatar);
-
-        const nickname = document.createElement('span');
-        nickname.className = 'nickname';
-        nickname.textContent = user.nickname;
-        item.appendChild(nickname);
-
-        if (user.role === 'superadmin') {
-          const badge = document.createElement('span');
-          badge.className = 'role-badge superadmin';
-          badge.textContent = '超管';
-          item.appendChild(badge);
-        } else if (user.role === 'admin') {
-          const badge = document.createElement('span');
-          badge.className = 'role-badge admin';
-          badge.textContent = '管理';
-          item.appendChild(badge);
-        }
-
-        container.appendChild(item);
-      });
-
-      if (myInfo && (myInfo.role === 'admin' || myInfo.role === 'superadmin')) {
-        renderAdminPanel(users);
-      }
-    }
-
-    // ========== 管理面板 ==========
-    function showAdminPanel() {
-      document.getElementById('adminPanel').style.display = 'block';
-    }
-
-    function renderAdminPanel(users) {
-      const container = document.getElementById('adminUserList');
-      container.innerHTML = '';
-
-      users.forEach(user => {
-        if (user.id === myInfo.id) return;
-
-        const item = document.createElement('div');
-        item.className = 'admin-user-item';
-
+        const div = document.createElement('div');
+        div.className = 'user-item';
+        
         const name = document.createElement('span');
         name.textContent = user.nickname;
-        item.appendChild(name);
-
-        const actions = document.createElement('div');
-
-        const muteBtn = document.createElement('button');
-        muteBtn.className = 'btn-mute';
-        muteBtn.textContent = '禁言';
-        muteBtn.onclick = () => muteUser(user.id);
-        actions.appendChild(muteBtn);
-
-        if (myInfo.role === 'superadmin') {
-          if (user.role === 'admin') {
-            const revokeBtn = document.createElement('button');
-            revokeBtn.className = 'btn-revoke';
-            revokeBtn.textContent = '撤销管理';
-            revokeBtn.onclick = () => revokeAdmin(user.id);
-            actions.appendChild(revokeBtn);
-          } else if (user.role === 'user') {
-            const adminBtn = document.createElement('button');
-            adminBtn.className = 'btn-admin';
-            adminBtn.textContent = '设为管理';
-            adminBtn.onclick = () => assignAdmin(user.id);
-            actions.appendChild(adminBtn);
-          }
-        }
-
-        item.appendChild(actions);
-        container.appendChild(item);
+        
+        const badge = document.createElement('span');
+        badge.className = 'role-badge role-' + user.role;
+        badge.textContent = user.role === 'super_admin' ? '超管' : user.role === 'admin' ? '管理' : '用户';
+        
+        div.appendChild(name);
+        div.appendChild(badge);
+        list.appendChild(div);
       });
-    }
-
-    function muteUser(userId) {
-      const duration = prompt('请输入禁言时长（分钟），输入 -1 表示永久禁言：', '10');
-      if (duration === null) return;
-      const minutes = parseInt(duration);
-      if (isNaN(minutes)) {
-        alert('请输入有效数字');
-        return;
-      }
-      const ms = minutes === -1 ? -1 : minutes * 60000;
-      socket.send(JSON.stringify({ type: 'mute_user', userId, duration: ms }));
-    }
-
-    function assignAdmin(userId) {
-      if (confirm('确定将该用户设为管理员？')) {
-        socket.send(JSON.stringify({ type: 'assign_admin', userId }));
-      }
-    }
-
-    function revokeAdmin(userId) {
-      if (confirm('确定撤销该用户的管理员身份？')) {
-        socket.send(JSON.stringify({ type: 'revoke_admin', userId }));
-      }
-    }
-
-    // ========== 管理员登录 ==========
-    function showAdminLogin() {
-      document.getElementById('adminLoginModal').style.display = 'flex';
-      document.getElementById('adminLoginError').textContent = '';
-    }
-
-    function closeAdminLogin() {
-      document.getElementById('adminLoginModal').style.display = 'none';
-    }
-
-    function adminLogin() {
-      const username = document.getElementById('adminUsername').value.trim();
-      const password = document.getElementById('adminPassword').value;
-      socket.send(JSON.stringify({ type: 'admin_login', username, password }));
-    }
-
-    // ========== 私信功能 ==========
-    function openPrivateWindow(user) {
-      privateTarget = user;
-      document.getElementById('privateTargetName').textContent = `与 ${user.nickname} 私聊`;
-      document.getElementById('privateWindow').style.display = 'flex';
-      document.getElementById('privateMessages').innerHTML = '';
-      socket.send(JSON.stringify({ type: 'get_private_history', targetUserId: user.id }));
-    }
-
-    function closePrivateWindow() {
-      document.getElementById('privateWindow').style.display = 'none';
-      privateTarget = null;
-    }
-
-    function sendPrivateMessage() {
-      if (!privateTarget) return;
-      const input = document.getElementById('privateInput');
-      const content = input.value.trim();
-      if (!content) return;
-      socket.send(JSON.stringify({ type: 'private_message', targetUserId: privateTarget.id, content }));
-      input.value = '';
-    }
-
-    function addPrivateMessage(msg, isSent) {
-      const container = document.getElementById('privateMessages');
-      const div = document.createElement('div');
-      div.className = `msg ${isSent ? 'sent' : 'received'}`;
-      div.textContent = msg.content;
-      container.appendChild(div);
-      container.scrollTop = container.scrollHeight;
-    }
-
-    // ========== 角色显示 ==========
-    function updateMyRole() {
-      const el = document.getElementById('myRole');
-      if (myInfo.role === 'superadmin') {
-        el.textContent = '👑 超级管理员';
-        el.style.color = '#ff6b6b';
-      } else if (myInfo.role === 'admin') {
-        el.textContent = '🛡️ 管理员';
-        el.style.color = '#ff9800';
-      } else {
-        el.textContent = '';
-      }
     }
   </script>
 </body>
