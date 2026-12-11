@@ -15,11 +15,9 @@ const io = new Server(server, { maxHttpBufferSize: 6e7 });
 const JWT_SECRET = 'change_this_secret_key_in_production_2026';
 const PORT = 3000;
 
-// 确保上传目录存在
 const uploadDir = path.join(__dirname, 'public/uploads');
 if (!fs.existsSync(uploadDir)) fs.mkdirSync(uploadDir, { recursive: true });
 
-// 配置本地图片与视频存储（单文件最大 50MB）
 const storage = multer.diskStorage({
   destination: (req, file, cb) => cb(null, uploadDir),
   filename: (req, file, cb) => {
@@ -50,7 +48,6 @@ const db = new sqlite3.Database('./chat_data.db', (err) => {
 });
 
 db.serialize(() => {
-  // 用户表（邮箱 + 密码）
   db.run(`CREATE TABLE IF NOT EXISTS users (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     email TEXT UNIQUE NOT NULL,
@@ -59,7 +56,6 @@ db.serialize(() => {
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP
   )`);
 
-  // 好友关系表
   db.run(`CREATE TABLE IF NOT EXISTS friends (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     user_id INTEGER NOT NULL,
@@ -69,7 +65,6 @@ db.serialize(() => {
     UNIQUE(user_id, friend_id)
   )`);
 
-  // 群聊表
   db.run(`CREATE TABLE IF NOT EXISTS groups (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     name TEXT NOT NULL,
@@ -77,14 +72,13 @@ db.serialize(() => {
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP
   )`);
 
-  // 群成员表
   db.run(`CREATE TABLE IF NOT EXISTS group_members (
     group_id INTEGER NOT NULL,
     user_id INTEGER NOT NULL,
     PRIMARY KEY (group_id, user_id)
   )`);
 
-  // 消息记录表：msg_type 支持 'text' | 'image' | 'video'
+  // msg_type: 'text' | 'image' | 'video' | 'system'
   db.run(`CREATE TABLE IF NOT EXISTS messages (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     sender_id INTEGER NOT NULL,
@@ -96,11 +90,9 @@ db.serialize(() => {
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP
   )`);
 
-  // 兼容旧版本数据库，自动补充撤回标记字段
   db.run(`ALTER TABLE messages ADD COLUMN is_recalled INTEGER DEFAULT 0`, () => {});
 });
 
-// JWT 鉴权中间件
 function authMiddleware(req, res, next) {
   const token = req.headers.authorization?.split(' ')[1];
   if (!token) return res.status(401).json({ error: '未登录' });
@@ -112,8 +104,8 @@ function authMiddleware(req, res, next) {
   }
 }
 
-const onlineUsers = new Map(); // userId -> socket.id
-const groupVoiceRooms = new Map(); // roomKey ('group_1' / 'public_0') -> Map(userId -> { socketId, username })
+const onlineUsers = new Map();
+const groupVoiceRooms = new Map();
 
 // ================= 2. 邮箱 + 密码 认证 API =================
 
@@ -159,7 +151,7 @@ app.post('/api/login', (req, res) => {
   });
 });
 
-// ================= 3. 初始化数据与社交接口 =================
+// ================= 3. 初始化数据与好友接口 =================
 
 app.get('/api/init-data', authMiddleware, (req, res) => {
   const userId = req.user.id;
@@ -193,7 +185,6 @@ app.get('/api/init-data', authMiddleware, (req, res) => {
   });
 });
 
-// 发送好友请求
 app.post('/api/friends/request', authMiddleware, (req, res) => {
   const userId = req.user.id;
   const keyword = (req.body.keyword || '').trim();
@@ -228,7 +219,6 @@ app.post('/api/friends/request', authMiddleware, (req, res) => {
   });
 });
 
-// 同意/拒绝好友请求
 app.post('/api/friends/respond', authMiddleware, (req, res) => {
   const { requestId, action } = req.body;
   const userId = req.user.id;
@@ -254,7 +244,8 @@ app.post('/api/friends/respond', authMiddleware, (req, res) => {
   });
 });
 
-// 创建群聊
+// ================= 4. 群聊创建、查询成员与拉人入群 =================
+
 app.post('/api/groups/create', authMiddleware, (req, res) => {
   const { name, memberIds } = req.body;
   const ownerId = req.user.id;
@@ -281,6 +272,96 @@ app.post('/api/groups/create', authMiddleware, (req, res) => {
       res.json({ group: groupObj });
     });
   });
+});
+
+// 获取指定群的现有成员列表
+app.get('/api/groups/:groupId/members', authMiddleware, (req, res) => {
+  const groupId = parseInt(req.params.groupId, 10);
+  const sql = `
+    SELECT u.id, u.username, u.email FROM users u
+    JOIN group_members gm ON u.id = gm.user_id
+    WHERE gm.group_id = ?
+  `;
+  db.all(sql, [groupId], (err, rows) => {
+    if (err) return res.status(500).json({ error: err.message });
+    res.json({ members: rows });
+  });
+});
+
+// 创建群聊后拉新成员入群
+app.post('/api/groups/:groupId/invite', authMiddleware, (req, res) => {
+  const groupId = parseInt(req.params.groupId, 10);
+  const inviterId = req.user.id;
+  const inviterName = req.user.username;
+  const { memberIds } = req.body;
+
+  if (!Array.isArray(memberIds) || memberIds.length === 0) {
+    return res.status(400).json({ error: '请选择要邀请的好友' });
+  }
+
+  // 校验群存在且当前用户已在群内
+  db.get(
+    'SELECT g.id, g.name, g.owner_id FROM groups g JOIN group_members gm ON g.id = gm.group_id WHERE g.id = ? AND gm.user_id = ?',
+    [groupId, inviterId],
+    (err, group) => {
+      if (err || !group) return res.status(403).json({ error: '你不在该群聊中，无法拉人' });
+
+      const uniqueIds = Array.from(new Set(memberIds.map(Number)));
+      db.all('SELECT user_id FROM group_members WHERE group_id = ?', [groupId], (err, existingRows) => {
+        const existingSet = new Set(existingRows.map(r => r.user_id));
+        const toAdd = uniqueIds.filter(id => !existingSet.has(id));
+
+        if (toAdd.length === 0) {
+          return res.status(400).json({ error: '所选好友已在群聊中' });
+        }
+
+        const stmt = db.prepare('INSERT OR IGNORE INTO group_members (group_id, user_id) VALUES (?, ?)');
+        toAdd.forEach(uid => stmt.run(groupId, uid));
+        stmt.finalize(() => {
+          // 查询新加入成员的昵称用于群内系统播报
+          const placeholders = toAdd.map(() => '?').join(',');
+          db.all(`SELECT id, username FROM users WHERE id IN (${placeholders})`, toAdd, (err, addedUsers) => {
+            const addedNames = (addedUsers || []).map(u => u.username).join('、');
+
+            // 通知被拉入的在线用户把群聊加入左侧边栏并加入 Socket 房间
+            toAdd.forEach(uid => {
+              const sid = onlineUsers.get(uid);
+              if (sid) {
+                const sock = io.sockets.sockets.get(sid);
+                if (sock) {
+                  sock.join(`group_${groupId}`);
+                  sock.emit('group_created', group);
+                }
+              }
+            });
+
+            // 写入并广播入群系统通知
+            const sysText = `${inviterName} 邀请了 ${addedNames} 加入群聊`;
+            const createdAt = new Date().toISOString();
+            db.run(
+              'INSERT INTO messages (sender_id, target_id, chat_type, msg_type, content, is_recalled, created_at) VALUES (?, ?, "group", "system", ?, 0, ?)',
+              [inviterId, groupId, sysText, createdAt],
+              function () {
+                io.to(`group_${groupId}`).emit('receive_message', {
+                  id: this.lastID,
+                  sender_id: inviterId,
+                  sender_name: inviterName,
+                  target_id: groupId,
+                  chat_type: 'group',
+                  msg_type: 'system',
+                  content: sysText,
+                  is_recalled: 0,
+                  created_at: createdAt
+                });
+              }
+            );
+
+            res.json({ message: `已成功邀请 ${addedNames} 加入群聊` });
+          });
+        });
+      });
+    }
+  );
 });
 
 // 媒体上传接口（图片 & 视频）
@@ -317,14 +398,13 @@ app.get('/api/messages/:chatType/:targetId', authMiddleware, (req, res) => {
   });
 });
 
-// 查询群语音房间当前通话成员
 app.get('/api/voice-room/:roomKey', authMiddleware, (req, res) => {
   const room = groupVoiceRooms.get(req.params.roomKey);
   const members = room ? Array.from(room.entries()).map(([id, info]) => ({ id, username: info.username })) : [];
   res.json({ members });
 });
 
-// ================= 4. Socket.IO 实时通信、撤回与 WebRTC 信令 =================
+// ================= 5. Socket.IO 实时通信、撤回与 WebRTC 信令 =================
 
 io.use((socket, next) => {
   const token = socket.handshake.auth.token;
@@ -344,12 +424,10 @@ io.on('connection', (socket) => {
   onlineUsers.set(userId, socket.id);
   io.emit('user_status', { userId, online: true });
 
-  // 自动加入所属群聊频道
   db.all('SELECT group_id FROM group_members WHERE user_id = ?', [userId], (err, rows) => {
     if (!err && rows) rows.forEach(r => socket.join(`group_${r.group_id}`));
   });
 
-  // 发送消息
   socket.on('send_message', ({ chatType, targetId, msgType = 'text', content }) => {
     if (!content || !content.trim()) return;
     const cleanContent = content.trim();
@@ -385,17 +463,15 @@ io.on('connection', (socket) => {
     );
   });
 
-  // 消息撤回（2分钟内可撤回）
   socket.on('recall_message', ({ messageId }) => {
     db.get('SELECT * FROM messages WHERE id = ?', [messageId], (err, msg) => {
-      if (err || !msg || msg.sender_id !== userId || msg.is_recalled) return;
+      if (err || !msg || msg.sender_id !== userId || msg.is_recalled || msg.msg_type === 'system') return;
 
       const diffMs = Date.now() - new Date(msg.created_at).getTime();
       if (diffMs > 2 * 60 * 1000) {
         return socket.emit('recall_error', { message: '发送超过2分钟的消息无法撤回' });
       }
 
-      // 清理服务器本地的图片/视频文件
       if ((msg.msg_type === 'image' || msg.msg_type === 'video') && msg.content.startsWith('/uploads/')) {
         const filePath = path.join(__dirname, 'public', msg.content);
         fs.unlink(filePath, () => {});
@@ -424,7 +500,7 @@ io.on('connection', (socket) => {
     });
   });
 
-  // -------- 1. 一对一私聊 WebRTC 语音信令 --------
+  // -------- 一对一私聊 WebRTC 语音信令 --------
   socket.on('call_user', ({ targetUserId, offer }) => {
     const targetSocket = onlineUsers.get(targetUserId);
     if (!targetSocket) return socket.emit('call_unavailable', { reason: '对方当前不在线' });
@@ -446,7 +522,7 @@ io.on('connection', (socket) => {
     if (targetSocket) io.to(targetSocket).emit('call_ended', { fromUserId: userId });
   });
 
-  // -------- 2. 群聊 / 大厅多人 WebRTC 语音房间信令 --------
+  // -------- 群聊 / 大厅多人 WebRTC 语音房间信令 --------
   socket.on('join_voice_room', ({ roomKey }) => {
     if (!groupVoiceRooms.has(roomKey)) groupVoiceRooms.set(roomKey, new Map());
     const room = groupVoiceRooms.get(roomKey);
@@ -514,5 +590,5 @@ io.on('connection', (socket) => {
 });
 
 server.listen(PORT, '0.0.0.0', () => {
-  console.log(`聊天室 Pro v4.0 已启动: http://0.0.0.0:${PORT}`);
+  console.log(`聊天室 Pro v4.1 已启动: http://0.0.0.0:${PORT}`);
 });
