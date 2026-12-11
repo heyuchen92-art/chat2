@@ -10,29 +10,33 @@ const fs = require('fs');
 
 const app = express();
 const server = http.createServer(app);
-const io = new Server(server, { maxHttpBufferSize: 1e7 });
+const io = new Server(server, { maxHttpBufferSize: 6e7 });
 
 const JWT_SECRET = 'change_this_secret_key_in_production_2026';
 const PORT = 3000;
 
-// 确保图片上传目录存在
+// 确保上传目录存在
 const uploadDir = path.join(__dirname, 'public/uploads');
 if (!fs.existsSync(uploadDir)) fs.mkdirSync(uploadDir, { recursive: true });
 
-// 配置本地图片存储
+// 配置本地图片与视频存储（单文件最大 50MB）
 const storage = multer.diskStorage({
   destination: (req, file, cb) => cb(null, uploadDir),
   filename: (req, file, cb) => {
-    const ext = path.extname(file.originalname) || '.png';
+    const ext = path.extname(file.originalname) || '.bin';
     cb(null, `${Date.now()}-${Math.round(Math.random() * 1e6)}${ext}`);
   }
 });
+
 const upload = multer({
   storage,
-  limits: { fileSize: 8 * 1024 * 1024 },
+  limits: { fileSize: 50 * 1024 * 1024 },
   fileFilter: (req, file, cb) => {
-    if (file.mimetype.startsWith('image/')) cb(null, true);
-    else cb(new Error('仅支持上传图片'));
+    if (file.mimetype.startsWith('image/') || file.mimetype.startsWith('video/')) {
+      cb(null, true);
+    } else {
+      cb(new Error('仅支持上传图片或视频文件'));
+    }
   }
 });
 
@@ -46,6 +50,7 @@ const db = new sqlite3.Database('./chat_data.db', (err) => {
 });
 
 db.serialize(() => {
+  // 用户表（邮箱 + 密码）
   db.run(`CREATE TABLE IF NOT EXISTS users (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     email TEXT UNIQUE NOT NULL,
@@ -54,6 +59,7 @@ db.serialize(() => {
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP
   )`);
 
+  // 好友关系表
   db.run(`CREATE TABLE IF NOT EXISTS friends (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     user_id INTEGER NOT NULL,
@@ -63,6 +69,7 @@ db.serialize(() => {
     UNIQUE(user_id, friend_id)
   )`);
 
+  // 群聊表
   db.run(`CREATE TABLE IF NOT EXISTS groups (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     name TEXT NOT NULL,
@@ -70,12 +77,14 @@ db.serialize(() => {
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP
   )`);
 
+  // 群成员表
   db.run(`CREATE TABLE IF NOT EXISTS group_members (
     group_id INTEGER NOT NULL,
     user_id INTEGER NOT NULL,
     PRIMARY KEY (group_id, user_id)
   )`);
 
+  // 消息记录表：msg_type 支持 'text' | 'image' | 'video'
   db.run(`CREATE TABLE IF NOT EXISTS messages (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     sender_id INTEGER NOT NULL,
@@ -83,10 +92,15 @@ db.serialize(() => {
     chat_type TEXT NOT NULL,
     msg_type TEXT DEFAULT 'text',
     content TEXT NOT NULL,
+    is_recalled INTEGER DEFAULT 0,
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP
   )`);
+
+  // 兼容旧版本数据库，自动补充撤回标记字段
+  db.run(`ALTER TABLE messages ADD COLUMN is_recalled INTEGER DEFAULT 0`, () => {});
 });
 
+// JWT 鉴权中间件
 function authMiddleware(req, res, next) {
   const token = req.headers.authorization?.split(' ')[1];
   if (!token) return res.status(401).json({ error: '未登录' });
@@ -98,7 +112,8 @@ function authMiddleware(req, res, next) {
   }
 }
 
-const onlineUsers = new Map();
+const onlineUsers = new Map(); // userId -> socket.id
+const groupVoiceRooms = new Map(); // roomKey ('group_1' / 'public_0') -> Map(userId -> { socketId, username })
 
 // ================= 2. 邮箱 + 密码 认证 API =================
 
@@ -178,6 +193,7 @@ app.get('/api/init-data', authMiddleware, (req, res) => {
   });
 });
 
+// 发送好友请求
 app.post('/api/friends/request', authMiddleware, (req, res) => {
   const userId = req.user.id;
   const keyword = (req.body.keyword || '').trim();
@@ -212,6 +228,7 @@ app.post('/api/friends/request', authMiddleware, (req, res) => {
   });
 });
 
+// 同意/拒绝好友请求
 app.post('/api/friends/respond', authMiddleware, (req, res) => {
   const { requestId, action } = req.body;
   const userId = req.user.id;
@@ -237,6 +254,7 @@ app.post('/api/friends/respond', authMiddleware, (req, res) => {
   });
 });
 
+// 创建群聊
 app.post('/api/groups/create', authMiddleware, (req, res) => {
   const { name, memberIds } = req.body;
   const ownerId = req.user.id;
@@ -265,11 +283,17 @@ app.post('/api/groups/create', authMiddleware, (req, res) => {
   });
 });
 
-app.post('/api/upload', authMiddleware, upload.single('image'), (req, res) => {
-  if (!req.file) return res.status(400).json({ error: '未选择图片' });
-  res.json({ url: `/uploads/${req.file.filename}` });
+// 媒体上传接口（图片 & 视频）
+app.post('/api/upload', authMiddleware, (req, res) => {
+  upload.single('media')(req, res, (err) => {
+    if (err) return res.status(400).json({ error: err.message || '上传失败' });
+    if (!req.file) return res.status(400).json({ error: '未选择文件' });
+    const msgType = req.file.mimetype.startsWith('video/') ? 'video' : 'image';
+    res.json({ url: `/uploads/${req.file.filename}`, msgType });
+  });
 });
 
+// 获取历史消息
 app.get('/api/messages/:chatType/:targetId', authMiddleware, (req, res) => {
   const userId = req.user.id;
   const { chatType } = req.params;
@@ -293,7 +317,14 @@ app.get('/api/messages/:chatType/:targetId', authMiddleware, (req, res) => {
   });
 });
 
-// ================= 4. Socket.IO 实时通信与 WebRTC 信令 =================
+// 查询群语音房间当前通话成员
+app.get('/api/voice-room/:roomKey', authMiddleware, (req, res) => {
+  const room = groupVoiceRooms.get(req.params.roomKey);
+  const members = room ? Array.from(room.entries()).map(([id, info]) => ({ id, username: info.username })) : [];
+  res.json({ members });
+});
+
+// ================= 4. Socket.IO 实时通信、撤回与 WebRTC 信令 =================
 
 io.use((socket, next) => {
   const token = socket.handshake.auth.token;
@@ -313,17 +344,20 @@ io.on('connection', (socket) => {
   onlineUsers.set(userId, socket.id);
   io.emit('user_status', { userId, online: true });
 
+  // 自动加入所属群聊频道
   db.all('SELECT group_id FROM group_members WHERE user_id = ?', [userId], (err, rows) => {
     if (!err && rows) rows.forEach(r => socket.join(`group_${r.group_id}`));
   });
 
+  // 发送消息
   socket.on('send_message', ({ chatType, targetId, msgType = 'text', content }) => {
     if (!content || !content.trim()) return;
     const cleanContent = content.trim();
+    const createdAt = new Date().toISOString();
 
     db.run(
-      'INSERT INTO messages (sender_id, target_id, chat_type, msg_type, content) VALUES (?, ?, ?, ?, ?)',
-      [userId, targetId, chatType, msgType, cleanContent],
+      'INSERT INTO messages (sender_id, target_id, chat_type, msg_type, content, is_recalled, created_at) VALUES (?, ?, ?, ?, ?, 0, ?)',
+      [userId, targetId, chatType, msgType, cleanContent, createdAt],
       function (err) {
         if (err) return;
         const msgData = {
@@ -334,7 +368,8 @@ io.on('connection', (socket) => {
           chat_type: chatType,
           msg_type: msgType,
           content: cleanContent,
-          created_at: new Date().toISOString()
+          is_recalled: 0,
+          created_at: createdAt
         };
 
         if (chatType === 'public') {
@@ -350,7 +385,46 @@ io.on('connection', (socket) => {
     );
   });
 
-  // WebRTC 实时语音信令转发
+  // 消息撤回（2分钟内可撤回）
+  socket.on('recall_message', ({ messageId }) => {
+    db.get('SELECT * FROM messages WHERE id = ?', [messageId], (err, msg) => {
+      if (err || !msg || msg.sender_id !== userId || msg.is_recalled) return;
+
+      const diffMs = Date.now() - new Date(msg.created_at).getTime();
+      if (diffMs > 2 * 60 * 1000) {
+        return socket.emit('recall_error', { message: '发送超过2分钟的消息无法撤回' });
+      }
+
+      // 清理服务器本地的图片/视频文件
+      if ((msg.msg_type === 'image' || msg.msg_type === 'video') && msg.content.startsWith('/uploads/')) {
+        const filePath = path.join(__dirname, 'public', msg.content);
+        fs.unlink(filePath, () => {});
+      }
+
+      db.run('UPDATE messages SET is_recalled = 1, content = "" WHERE id = ?', [messageId], (err) => {
+        if (err) return;
+        const payload = {
+          messageId: msg.id,
+          senderId: userId,
+          senderName: username,
+          chatType: msg.chat_type,
+          targetId: msg.target_id
+        };
+
+        if (msg.chat_type === 'public') {
+          io.emit('message_recalled', payload);
+        } else if (msg.chat_type === 'group') {
+          io.to(`group_${msg.target_id}`).emit('message_recalled', payload);
+        } else if (msg.chat_type === 'private') {
+          socket.emit('message_recalled', payload);
+          const targetSocket = onlineUsers.get(msg.target_id);
+          if (targetSocket) io.to(targetSocket).emit('message_recalled', payload);
+        }
+      });
+    });
+  });
+
+  // -------- 1. 一对一私聊 WebRTC 语音信令 --------
   socket.on('call_user', ({ targetUserId, offer }) => {
     const targetSocket = onlineUsers.get(targetUserId);
     if (!targetSocket) return socket.emit('call_unavailable', { reason: '对方当前不在线' });
@@ -372,12 +446,73 @@ io.on('connection', (socket) => {
     if (targetSocket) io.to(targetSocket).emit('call_ended', { fromUserId: userId });
   });
 
+  // -------- 2. 群聊 / 大厅多人 WebRTC 语音房间信令 --------
+  socket.on('join_voice_room', ({ roomKey }) => {
+    if (!groupVoiceRooms.has(roomKey)) groupVoiceRooms.set(roomKey, new Map());
+    const room = groupVoiceRooms.get(roomKey);
+
+    const existingMembers = Array.from(room.entries())
+      .filter(([uid]) => uid !== userId)
+      .map(([uid, info]) => ({ userId: uid, username: info.username }));
+
+    room.set(userId, { socketId: socket.id, username });
+    socket.currentVoiceRoom = roomKey;
+
+    socket.emit('voice_room_peers', { roomKey, peers: existingMembers });
+    io.emit('voice_room_updated', {
+      roomKey,
+      members: Array.from(room.entries()).map(([id, info]) => ({ id, username: info.username }))
+    });
+  });
+
+  socket.on('group_rtc_offer', ({ targetUserId, roomKey, offer }) => {
+    const targetSocket = onlineUsers.get(targetUserId);
+    if (targetSocket) {
+      io.to(targetSocket).emit('group_rtc_offer', { fromUserId: userId, fromUsername: username, roomKey, offer });
+    }
+  });
+
+  socket.on('group_rtc_answer', ({ targetUserId, roomKey, answer }) => {
+    const targetSocket = onlineUsers.get(targetUserId);
+    if (targetSocket) {
+      io.to(targetSocket).emit('group_rtc_answer', { fromUserId: userId, roomKey, answer });
+    }
+  });
+
+  socket.on('group_rtc_ice', ({ targetUserId, candidate }) => {
+    const targetSocket = onlineUsers.get(targetUserId);
+    if (targetSocket) {
+      io.to(targetSocket).emit('group_rtc_ice', { fromUserId: userId, candidate });
+    }
+  });
+
+  function leaveVoiceRoom() {
+    const roomKey = socket.currentVoiceRoom;
+    if (!roomKey) return;
+    const room = groupVoiceRooms.get(roomKey);
+    if (room) {
+      room.delete(userId);
+      room.forEach((info) => {
+        io.to(info.socketId).emit('group_rtc_peer_left', { userId });
+      });
+      io.emit('voice_room_updated', {
+        roomKey,
+        members: Array.from(room.entries()).map(([id, info]) => ({ id, username: info.username }))
+      });
+      if (room.size === 0) groupVoiceRooms.delete(roomKey);
+    }
+    socket.currentVoiceRoom = null;
+  }
+
+  socket.on('leave_voice_room', leaveVoiceRoom);
+
   socket.on('disconnect', () => {
+    leaveVoiceRoom();
     onlineUsers.delete(userId);
     io.emit('user_status', { userId, online: false });
   });
 });
 
 server.listen(PORT, '0.0.0.0', () => {
-  console.log(`聊天室 Pro 已启动: http://0.0.0.0:${PORT}`);
+  console.log(`聊天室 Pro v4.0 已启动: http://0.0.0.0:${PORT}`);
 });
