@@ -1,0 +1,763 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>私有聊天室 Pro</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+    body { background: #e9edf2; height: 100vh; display: flex; justify-content: center; align-items: center; }
+
+    /* 登录注册框 */
+    #auth-container {
+      background: #fff; padding: 34px; border-radius: 14px; width: 380px;
+      box-shadow: 0 10px 30px rgba(0,0,0,0.08);
+    }
+    #auth-container h2 { text-align: center; margin-bottom: 22px; color: #222; }
+    .form-group { margin-bottom: 14px; }
+    .form-group input {
+      width: 100%; padding: 12px; border: 1px solid #dcdfe6; border-radius: 8px; outline: none; font-size: 14px;
+    }
+    .form-group input:focus { border-color: #07c160; }
+    .btn {
+      width: 100%; padding: 12px; background: #07c160; color: #fff; border: none;
+      border-radius: 8px; font-size: 15px; cursor: pointer; font-weight: 600;
+    }
+    .btn:hover { background: #06ad56; }
+    .switch-auth { text-align: center; margin-top: 16px; font-size: 13px; color: #666; cursor: pointer; }
+    .switch-auth span { color: #07c160; text-decoration: underline; }
+
+    /* 主窗口 */
+    #chat-app {
+      display: none; width: 1040px; height: 88vh; background: #fff;
+      border-radius: 14px; overflow: hidden; box-shadow: 0 12px 36px rgba(0,0,0,0.12);
+    }
+
+    /* 左侧边栏 */
+    .sidebar { width: 290px; background: #2b2f36; color: #fff; display: flex; flex-direction: column; }
+    .user-profile {
+      padding: 16px; background: #22252a; display: flex; justify-content: space-between; align-items: center;
+    }
+    .user-profile .name { font-weight: bold; font-size: 15px; }
+    .user-profile .email { font-size: 11px; color: #999; margin-top: 2px; }
+    .logout-btn { background: #e54d42; border: none; color: #fff; padding: 5px 10px; border-radius: 5px; cursor: pointer; font-size: 12px; }
+
+    .action-bar { padding: 10px; border-bottom: 1px solid #383d45; display: flex; gap: 6px; }
+    .action-bar input {
+      flex: 1; padding: 7px 9px; border-radius: 6px; border: none; background: #383d45; color: #fff; font-size: 12px; outline: none;
+    }
+    .action-bar button {
+      padding: 7px 10px; background: #07c160; border: none; color: #fff; border-radius: 6px; cursor: pointer; font-size: 12px; white-space: nowrap;
+    }
+    .action-bar button.group-btn { background: #3b82f6; }
+
+    #friend-requests { background: #353a42; max-height: 130px; overflow-y: auto; }
+    .req-item {
+      padding: 9px 12px; display: flex; justify-content: space-between; align-items: center;
+      border-bottom: 1px solid #2b2f36; font-size: 12px;
+    }
+    .req-actions button { padding: 3px 7px; border: none; border-radius: 4px; cursor: pointer; font-size: 11px; margin-left: 4px; }
+    .btn-accept { background: #07c160; color: #fff; }
+    .btn-reject { background: #666; color: #fff; }
+
+    .chat-list { flex: 1; overflow-y: auto; }
+    .section-label { padding: 10px 14px 4px; font-size: 11px; color: #8c939d; }
+    .chat-item {
+      padding: 12px 16px; display: flex; align-items: center; justify-content: space-between;
+      cursor: pointer; border-bottom: 1px solid #32363e; transition: background 0.15s;
+    }
+    .chat-item:hover { background: #363b44; }
+    .chat-item.active { background: #3a404a; border-left: 4px solid #07c160; }
+    .chat-item-info { display: flex; align-items: center; gap: 9px; font-size: 14px; }
+    .status-dot { width: 8px; height: 8px; border-radius: 50%; background: #777; }
+    .status-dot.online { background: #07c160; }
+    .unread-badge { background: #fa5151; color: #fff; font-size: 11px; padding: 1px 6px; border-radius: 10px; display: none; }
+
+    /* 右侧聊天区 */
+    .chat-main { flex: 1; display: flex; flex-direction: column; background: #f3f4f6; position: relative; }
+    .chat-header {
+      padding: 14px 20px; background: #fff; border-bottom: 1px solid #e5e7eb;
+      display: flex; justify-content: space-between; align-items: center;
+    }
+    .chat-header-title { font-weight: bold; font-size: 16px; color: #222; }
+    .voice-call-btn {
+      display: none; background: #07c160; color: #fff; border: none; padding: 7px 14px;
+      border-radius: 20px; cursor: pointer; font-size: 13px; align-items: center; gap: 5px;
+    }
+    .voice-call-btn:hover { background: #06ad56; }
+
+    .messages-box { flex: 1; padding: 18px 22px; overflow-y: auto; display: flex; flex-direction: column; gap: 14px; }
+    .msg-row { display: flex; flex-direction: column; max-width: 68%; }
+    .msg-row.mine { align-self: flex-end; align-items: flex-end; }
+    .msg-row.other { align-self: flex-start; align-items: flex-start; }
+    .msg-meta { font-size: 11px; color: #888; margin-bottom: 4px; }
+    .msg-bubble {
+      padding: 10px 14px; border-radius: 10px; font-size: 14px; line-height: 1.5; word-break: break-word;
+    }
+    .msg-row.mine .msg-bubble { background: #95ec69; color: #000; border-top-right-radius: 2px; }
+    .msg-row.other .msg-bubble { background: #fff; color: #222; border-top-left-radius: 2px; box-shadow: 0 1px 2px rgba(0,0,0,0.05); }
+    .msg-image { max-width: 240px; max-height: 240px; border-radius: 8px; cursor: pointer; display: block; }
+
+    /* 表情面板 */
+    .emoji-picker {
+      display: none; position: absolute; bottom: 68px; left: 18px; width: 310px;
+      background: #fff; border: 1px solid #e5e7eb; border-radius: 10px; padding: 10px;
+      box-shadow: 0 6px 20px rgba(0,0,0,0.12); grid-template-columns: repeat(8, 1fr); gap: 6px; z-index: 20;
+    }
+    .emoji-item { font-size: 20px; cursor: pointer; text-align: center; padding: 4px; border-radius: 6px; }
+    .emoji-item:hover { background: #f0f2f5; }
+
+    /* 输入工具栏 */
+    .input-area {
+      padding: 12px 18px; background: #fff; border-top: 1px solid #e5e7eb; display: flex; align-items: center; gap: 10px;
+    }
+    .tool-btn {
+      background: #f3f4f6; border: none; width: 38px; height: 38px; border-radius: 8px;
+      font-size: 18px; cursor: pointer; display: flex; align-items: center; justify-content: center;
+    }
+    .tool-btn:hover { background: #e5e7eb; }
+    .input-area input[type="text"] {
+      flex: 1; padding: 10px 14px; border: 1px solid #dcdfe6; border-radius: 8px; outline: none; font-size: 14px;
+    }
+    .send-btn {
+      padding: 10px 22px; background: #07c160; color: #fff; border: none; border-radius: 8px; cursor: pointer; font-size: 14px; font-weight: 500;
+    }
+
+    /* 弹窗样式 */
+    .modal-overlay {
+      display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.55);
+      justify-content: center; align-items: center; z-index: 100;
+    }
+    .modal-box {
+      background: #fff; padding: 24px; border-radius: 12px; width: 340px; box-shadow: 0 10px 30px rgba(0,0,0,0.2);
+    }
+    .modal-box h3 { margin-bottom: 14px; font-size: 17px; color: #222; }
+    .modal-box input[type="text"] {
+      width: 100%; padding: 10px; border: 1px solid #ddd; border-radius: 6px; margin-bottom: 12px; outline: none;
+    }
+    .member-select-list { max-height: 180px; overflow-y: auto; border: 1px solid #eee; border-radius: 6px; padding: 8px; margin-bottom: 14px; }
+    .member-option { display: flex; align-items: center; gap: 8px; padding: 6px 4px; font-size: 14px; }
+    .modal-btns { display: flex; justify-content: flex-end; gap: 10px; }
+    .modal-btns button { padding: 8px 16px; border: none; border-radius: 6px; cursor: pointer; font-size: 13px; }
+
+    /* WebRTC 语音通话界面 */
+    .call-box { text-align: center; background: #22252a; color: #fff; padding: 30px 24px; border-radius: 16px; width: 310px; }
+    .call-avatar {
+      width: 72px; height: 72px; border-radius: 50%; background: #07c160; margin: 0 auto 14px;
+      display: flex; align-items: center; justify-content: center; font-size: 28px; font-weight: bold;
+    }
+    .call-status { font-size: 13px; color: #aaa; margin: 8px 0 24px; }
+    .call-controls { display: flex; justify-content: center; gap: 20px; }
+    .call-action-btn {
+      width: 54px; height: 54px; border-radius: 50%; border: none; color: #fff; font-size: 20px; cursor: pointer;
+    }
+    .btn-hangup { background: #e54d42; }
+    .btn-answer { background: #07c160; }
+    .btn-mute { background: #4a5058; }
+
+    /* 大图预览 */
+    #img-preview-modal img { max-width: 90vw; max-height: 90vh; border-radius: 8px; }
+  </style>
+</head>
+<body>
+
+  <!-- 登录/注册 -->
+  <div id="auth-container">
+    <h2 id="auth-title">邮箱密码登录</h2>
+    <div class="form-group">
+      <input type="email" id="email" placeholder="请输入邮箱地址" />
+    </div>
+    <div class="form-group" id="username-group" style="display: none;">
+      <input type="text" id="username" placeholder="设置你的聊天昵称" />
+    </div>
+    <div class="form-group">
+      <input type="password" id="password" placeholder="请输入密码（至少6位）" />
+    </div>
+    <button class="btn" id="auth-btn" onclick="handleAuth()">登 录</button>
+    <div class="switch-auth" onclick="toggleAuthMode()">
+      <span id="switch-text">没有账号？使用邮箱注册</span>
+    </div>
+  </div>
+
+  <!-- 聊天主界面 -->
+  <div id="chat-app">
+    <div class="sidebar">
+      <div class="user-profile">
+        <div>
+          <div class="name" id="current-username">用户</div>
+          <div class="email" id="current-email">user@example.com</div>
+        </div>
+        <button class="logout-btn" onclick="logout()">退出</button>
+      </div>
+
+      <div class="action-bar">
+        <input type="text" id="search-friend-input" placeholder="输入邮箱或昵称加好友" />
+        <button onclick="sendFriendRequest()">+好友</button>
+        <button class="group-btn" onclick="openGroupModal()">+建群</button>
+      </div>
+
+      <div id="friend-requests"></div>
+
+      <div class="chat-list" id="chat-list"></div>
+    </div>
+
+    <div class="chat-main">
+      <div class="chat-header">
+        <div class="chat-header-title" id="chat-title">🌐 公共聊天大厅</div>
+        <button class="voice-call-btn" id="voice-call-btn" onclick="startVoiceCall()">📞 语音通话</button>
+      </div>
+
+      <div class="messages-box" id="messages-box"></div>
+
+      <!-- 表情包面板 -->
+      <div class="emoji-picker" id="emoji-picker"></div>
+
+      <div class="input-area">
+        <button class="tool-btn" title="表情包" onclick="toggleEmojiPicker()">😊</button>
+        <button class="tool-btn" title="发送图片" onclick="document.getElementById('image-input').click()">🖼️</button>
+        <input type="file" id="image-input" accept="image/*" style="display: none;" onchange="uploadAndSendImage(event)" />
+        <input type="text" id="msg-input" placeholder="输入消息，按 Enter 发送..." onkeypress="if(event.key==='Enter') sendTextMessage()" />
+        <button class="send-btn" onclick="sendTextMessage()">发送</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 建群弹窗 -->
+  <div class="modal-overlay" id="group-modal">
+    <div class="modal-box">
+      <h3>创建新群聊</h3>
+      <input type="text" id="group-name-input" placeholder="请输入群聊名称..." />
+      <div style="font-size: 12px; color: #666; margin-bottom: 6px;">选择要拉入的好友：</div>
+      <div class="member-select-list" id="group-member-list"></div>
+      <div class="modal-btns">
+        <button style="background: #eee;" onclick="closeGroupModal()">取消</button>
+        <button style="background: #07c160; color: #fff;" onclick="createGroup()">创建</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- WebRTC 语音通话弹窗 -->
+  <div class="modal-overlay" id="call-modal">
+    <div class="call-box">
+      <div class="call-avatar" id="call-avatar">友</div>
+      <div style="font-size: 18px; font-weight: bold;" id="call-peer-name">好友</div>
+      <div class="call-status" id="call-status-text">正在呼叫...</div>
+      <div class="call-controls" id="call-controls"></div>
+    </div>
+  </div>
+
+  <!-- 图片预览弹窗 -->
+  <div class="modal-overlay" id="img-preview-modal" onclick="this.style.display='none'">
+    <img id="preview-img-tag" src="" />
+  </div>
+
+  <audio id="remote-audio" autoplay></audio>
+
+  <script src="/socket.io/socket.io.js"></script>
+  <script>
+    const EMOJIS = [
+      '😀','😂','🤣','😊','😍','🥰','😘','😜','🤔','😎','😭','😡','😱','🥳','😴','🤮',
+      '👍','👎','👏','🙏','🤝','💪','🎉','🔥','❤️','💔','💯','✨','🌹','🍻','☕','🍉'
+    ];
+
+    let isRegister = false;
+    let token = localStorage.getItem('chat_token');
+    let currentUser = JSON.parse(localStorage.getItem('chat_user') || 'null');
+    let socket = null;
+
+    let currentChat = { type: 'public', id: 0, title: '🌐 公共聊天大厅' };
+    let friends = [];
+    let groups = [];
+    let unreadCounts = {};
+
+    // WebRTC 变量
+    let peerConnection = null;
+    let localStream = null;
+    let activeCallPeerId = null;
+    let pendingOffer = null;
+    let callTimerInterval = null;
+    let isMuted = false;
+    const rtcConfig = { iceServers: [{ urls: 'stun:stun.l.google.com:19302' }] };
+
+    // 初始化表情面板
+    const picker = document.getElementById('emoji-picker');
+    EMOJIS.forEach(em => {
+      const span = document.createElement('span');
+      span.className = 'emoji-item';
+      span.innerText = em;
+      span.onclick = () => {
+        const input = document.getElementById('msg-input');
+        input.value += em;
+        input.focus();
+      };
+      picker.appendChild(span);
+    });
+
+    if (token && currentUser) initChatApp();
+
+    function toggleAuthMode() {
+      isRegister = !isRegister;
+      document.getElementById('auth-title').innerText = isRegister ? '注册新账号' : '邮箱密码登录';
+      document.getElementById('username-group').style.display = isRegister ? 'block' : 'none';
+      document.getElementById('auth-btn').innerText = isRegister ? '注 册' : '登 录';
+      document.getElementById('switch-text').innerText = isRegister ? '已有账号？返回登录' : '没有账号？使用邮箱注册';
+    }
+
+    async function handleAuth() {
+      const email = document.getElementById('email').value.trim();
+      const username = document.getElementById('username').value.trim();
+      const password = document.getElementById('password').value.trim();
+      if (!email || !password || (isRegister && !username)) return alert('请填写完整信息');
+
+      const url = isRegister ? '/api/register' : '/api/login';
+      const body = isRegister ? { email, username, password } : { email, password };
+
+      const res = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body)
+      });
+      const data = await res.json();
+      if (!res.ok) return alert(data.error || '操作失败');
+
+      token = data.token;
+      currentUser = data.user;
+      localStorage.setItem('chat_token', token);
+      localStorage.setItem('chat_user', JSON.stringify(currentUser));
+      initChatApp();
+    }
+
+    function logout() {
+      localStorage.removeItem('chat_token');
+      localStorage.removeItem('chat_user');
+      location.reload();
+    }
+
+    async function initChatApp() {
+      document.getElementById('auth-container').style.display = 'none';
+      document.getElementById('chat-app').style.display = 'flex';
+      document.getElementById('current-username').innerText = currentUser.username;
+      document.getElementById('current-email').innerText = currentUser.email;
+
+      socket = io({ auth: { token } });
+      socket.on('connect_error', () => logout());
+
+      socket.on('receive_message', (msg) => {
+        let contextKey = '';
+        if (msg.chat_type === 'public') contextKey = 'public_0';
+        else if (msg.chat_type === 'group') contextKey = `group_${msg.target_id}`;
+        else {
+          const otherId = msg.sender_id === currentUser.id ? msg.target_id : msg.sender_id;
+          contextKey = `private_${otherId}`;
+        }
+
+        const currentKey = `${currentChat.type}_${currentChat.id}`;
+        if (contextKey === currentKey) {
+          appendMessage(msg);
+        } else {
+          unreadCounts[contextKey] = (unreadCounts[contextKey] || 0) + 1;
+          updateBadge(contextKey);
+        }
+      });
+
+      socket.on('friend_request', (req) => renderFriendRequest(req));
+      socket.on('friend_accepted', (newFriend) => {
+        friends.push(newFriend);
+        renderSidebarList();
+      });
+      socket.on('group_created', (newGroup) => {
+        if (!groups.find(g => g.id === newGroup.id)) {
+          groups.push(newGroup);
+          renderSidebarList();
+        }
+      });
+      socket.on('user_status', ({ userId, online }) => {
+        const f = friends.find(item => item.id === userId);
+        if (f) {
+          f.online = online;
+          renderSidebarList();
+        }
+      });
+
+      // WebRTC 信令事件监听
+      socket.on('incoming_call', ({ fromUserId, fromUsername, offer }) => {
+        if (activeCallPeerId) return; // 忙线中
+        activeCallPeerId = fromUserId;
+        pendingOffer = offer;
+        showCallModal(fromUsername, '邀请你进行语音通话...', 'incoming');
+      });
+
+      socket.on('call_answered', async ({ answer }) => {
+        if (peerConnection) {
+          await peerConnection.setRemoteDescription(new RTCSessionDescription(answer));
+          startCallTimer();
+        }
+      });
+
+      socket.on('ice_candidate', async ({ candidate }) => {
+        if (peerConnection && candidate) {
+          try { await peerConnection.addIceCandidate(new RTCIceCandidate(candidate)); } catch {}
+        }
+      });
+
+      socket.on('call_unavailable', ({ reason }) => {
+        alert(reason);
+        cleanupCall();
+      });
+
+      socket.on('call_ended', () => {
+        cleanupCall();
+      });
+
+      await loadInitialData();
+      selectChat('public', 0, '🌐 公共聊天大厅');
+    }
+
+    async function loadInitialData() {
+      const res = await fetch('/api/init-data', { headers: { 'Authorization': `Bearer ${token}` } });
+      const data = await res.json();
+      friends = data.friends || [];
+      groups = data.groups || [];
+      renderSidebarList();
+
+      const reqBox = document.getElementById('friend-requests');
+      reqBox.innerHTML = '';
+      (data.requests || []).forEach(renderFriendRequest);
+    }
+
+    function renderSidebarList() {
+      const list = document.getElementById('chat-list');
+      list.innerHTML = `
+        <div class="chat-item ${currentChat.type === 'public' ? 'active' : ''}" data-key="public_0" onclick="selectChat('public', 0, '🌐 公共聊天大厅')">
+          <div class="chat-item-info"><span>🌐 公共聊天大厅</span></div>
+          <span class="unread-badge" id="badge-public_0">0</span>
+        </div>
+      `;
+
+      if (groups.length > 0) {
+        list.innerHTML += `<div class="section-label">我的群聊 (${groups.length})</div>`;
+        groups.forEach(g => {
+          const key = `group_${g.id}`;
+          const active = currentChat.type === 'group' && currentChat.id === g.id ? 'active' : '';
+          list.innerHTML += `
+            <div class="chat-item ${active}" data-key="${key}" onclick="selectChat('group', ${g.id}, '👥 ${escapeHtml(g.name)}')">
+              <div class="chat-item-info"><span>👥 ${escapeHtml(g.name)}</span></div>
+              <span class="unread-badge" id="badge-${key}">0</span>
+            </div>
+          `;
+        });
+      }
+
+      list.innerHTML += `<div class="section-label">我的好友 (${friends.length})</div>`;
+      friends.forEach(f => {
+        const key = `private_${f.id}`;
+        const active = currentChat.type === 'private' && currentChat.id === f.id ? 'active' : '';
+        list.innerHTML += `
+          <div class="chat-item ${active}" data-key="${key}" onclick="selectChat('private', ${f.id}, '${escapeHtml(f.username)}')">
+            <div class="chat-item-info">
+              <span class="status-dot ${f.online ? 'online' : ''}"></span>
+              <span>${escapeHtml(f.username)}</span>
+            </div>
+            <span class="unread-badge" id="badge-${key}">0</span>
+          </div>
+        `;
+      });
+
+      Object.keys(unreadCounts).forEach(updateBadge);
+    }
+
+    function renderFriendRequest(req) {
+      const box = document.getElementById('friend-requests');
+      const div = document.createElement('div');
+      div.className = 'req-item';
+      div.id = `req-${req.request_id}`;
+      div.innerHTML = `
+        <span><b>${escapeHtml(req.username)}</b> 请求加好友</span>
+        <div class="req-actions">
+          <button class="btn-accept" onclick="respondFriend(${req.request_id}, 'accept')">同意</button>
+          <button class="btn-reject" onclick="respondFriend(${req.request_id}, 'reject')">拒绝</button>
+        </div>
+      `;
+      box.appendChild(div);
+    }
+
+    async function sendFriendRequest() {
+      const input = document.getElementById('search-friend-input');
+      const keyword = input.value.trim();
+      if (!keyword) return;
+
+      const res = await fetch('/api/friends/request', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` },
+        body: JSON.stringify({ keyword })
+      });
+      const data = await res.json();
+      alert(data.message || data.error);
+      if (res.ok) input.value = '';
+    }
+
+    async function respondFriend(requestId, action) {
+      const res = await fetch('/api/friends/respond', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` },
+        body: JSON.stringify({ requestId, action })
+      });
+      if (res.ok) {
+        document.getElementById(`req-${requestId}`)?.remove();
+        if (action === 'accept') await loadInitialData();
+      }
+    }
+
+    // 建群功能
+    function openGroupModal() {
+      const list = document.getElementById('group-member-list');
+      list.innerHTML = friends.length === 0
+        ? '<div style="color:#999;font-size:13px;">暂无好友，请先添加好友</div>'
+        : friends.map(f => `
+          <label class="member-option">
+            <input type="checkbox" value="${f.id}" />
+            <span>${escapeHtml(f.username)} (${escapeHtml(f.email)})</span>
+          </label>
+        `).join('');
+      document.getElementById('group-modal').style.display = 'flex';
+    }
+
+    function closeGroupModal() {
+      document.getElementById('group-modal').style.display = 'none';
+    }
+
+    async function createGroup() {
+      const name = document.getElementById('group-name-input').value.trim();
+      if (!name) return alert('请输入群名称');
+      const checked = Array.from(document.querySelectorAll('#group-member-list input:checked')).map(el => el.value);
+
+      const res = await fetch('/api/groups/create', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` },
+        body: JSON.stringify({ name, memberIds: checked })
+      });
+      const data = await res.json();
+      if (!res.ok) return alert(data.error);
+
+      closeGroupModal();
+      document.getElementById('group-name-input').value = '';
+      await loadInitialData();
+      selectChat('group', data.group.id, `👥 ${data.group.name}`);
+    }
+
+    async function selectChat(type, id, title) {
+      currentChat = { type, id, title };
+      document.getElementById('chat-title').innerText = title;
+      document.getElementById('voice-call-btn').style.display = type === 'private' ? 'flex' : 'none';
+      document.getElementById('emoji-picker').style.display = 'none';
+
+      const key = `${type}_${id}`;
+      unreadCounts[key] = 0;
+      updateBadge(key);
+
+      document.querySelectorAll('.chat-item').forEach(el => {
+        el.classList.toggle('active', el.dataset.key === key);
+      });
+
+      const res = await fetch(`/api/messages/${type}/${id}`, {
+        headers: { 'Authorization': `Bearer ${token}` }
+      });
+      const messages = await res.json();
+      const box = document.getElementById('messages-box');
+      box.innerHTML = '';
+      messages.forEach(appendMessage);
+    }
+
+    function toggleEmojiPicker() {
+      const p = document.getElementById('emoji-picker');
+      p.style.display = p.style.display === 'grid' ? 'none' : 'grid';
+    }
+
+    function sendTextMessage() {
+      const input = document.getElementById('msg-input');
+      const content = input.value.trim();
+      if (!content) return;
+
+      socket.emit('send_message', {
+        chatType: currentChat.type,
+        targetId: currentChat.id,
+        msgType: 'text',
+        content
+      });
+      input.value = '';
+      document.getElementById('emoji-picker').style.display = 'none';
+    }
+
+    async function uploadAndSendImage(event) {
+      const file = event.target.files[0];
+      if (!file) return;
+      const formData = new FormData();
+      formData.append('image', file);
+
+      const res = await fetch('/api/upload', {
+        method: 'POST',
+        headers: { 'Authorization': `Bearer ${token}` },
+        body: formData
+      });
+      const data = await res.json();
+      if (!res.ok) return alert(data.error || '图片上传失败');
+
+      socket.emit('send_message', {
+        chatType: currentChat.type,
+        targetId: currentChat.id,
+        msgType: 'image',
+        content: data.url
+      });
+      event.target.value = '';
+    }
+
+    function appendMessage(msg) {
+      const box = document.getElementById('messages-box');
+      const isMine = msg.sender_id === currentUser.id;
+      const time = new Date(msg.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+
+      const contentHtml = msg.msg_type === 'image'
+        ? `<img class="msg-image" src="${msg.content}" onclick="previewImage('${msg.content}')" />`
+        : escapeHtml(msg.content);
+
+      const row = document.createElement('div');
+      row.className = `msg-row ${isMine ? 'mine' : 'other'}`;
+      row.innerHTML = `
+        <div class="msg-meta">${isMine ? '我' : escapeHtml(msg.sender_name)} · ${time}</div>
+        <div class="msg-bubble">${contentHtml}</div>
+      `;
+      box.appendChild(row);
+      box.scrollTop = box.scrollHeight;
+    }
+
+    function previewImage(url) {
+      document.getElementById('preview-img-tag').src = url;
+      document.getElementById('img-preview-modal').style.display = 'flex';
+    }
+
+    function updateBadge(key) {
+      const badge = document.getElementById(`badge-${key}`);
+      if (!badge) return;
+      const count = unreadCounts[key] || 0;
+      badge.innerText = count;
+      badge.style.display = count > 0 ? 'inline-block' : 'none';
+    }
+
+    // ================= WebRTC 语音通话核心逻辑 =================
+
+    async function startVoiceCall() {
+      if (currentChat.type !== 'private') return;
+      activeCallPeerId = currentChat.id;
+      showCallModal(currentChat.title, '正在呼叫对方...', 'outgoing');
+
+      try {
+        localStream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+        createPeerConnection(activeCallPeerId);
+        localStream.getTracks().forEach(track => peerConnection.addTrack(track, localStream));
+
+        const offer = await peerConnection.createOffer();
+        await peerConnection.setLocalDescription(offer);
+        socket.emit('call_user', { targetUserId: activeCallPeerId, offer });
+      } catch (err) {
+        alert('无法获取麦克风权限，请确保使用 HTTPS 或 localhost 访问');
+        cleanupCall();
+      }
+    }
+
+    async function acceptIncomingCall() {
+      try {
+        localStream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+        createPeerConnection(activeCallPeerId);
+        localStream.getTracks().forEach(track => peerConnection.addTrack(track, localStream));
+
+        await peerConnection.setRemoteDescription(new RTCSessionDescription(pendingOffer));
+        const answer = await peerConnection.createAnswer();
+        await peerConnection.setLocalDescription(answer);
+
+        socket.emit('answer_call', { targetUserId: activeCallPeerId, answer });
+        startCallTimer();
+      } catch (err) {
+        alert('麦克风启动失败');
+        hangupCall();
+      }
+    }
+
+    function createPeerConnection(targetUserId) {
+      peerConnection = new RTCPeerConnection(rtcConfig);
+      peerConnection.onicecandidate = (event) => {
+        if (event.candidate) {
+          socket.emit('ice_candidate', { targetUserId, candidate: event.candidate });
+        }
+      };
+      peerConnection.ontrack = (event) => {
+        document.getElementById('remote-audio').srcObject = event.streams[0];
+      };
+    }
+
+    function showCallModal(peerName, statusText, mode) {
+      document.getElementById('call-avatar').innerText = peerName.slice(0, 1);
+      document.getElementById('call-peer-name').innerText = peerName;
+      document.getElementById('call-status-text').innerText = statusText;
+
+      const controls = document.getElementById('call-controls');
+      if (mode === 'incoming') {
+        controls.innerHTML = `
+          <button class="call-action-btn btn-answer" onclick="acceptIncomingCall()">📞</button>
+          <button class="call-action-btn btn-hangup" onclick="hangupCall()">📵</button>
+        `;
+      } else {
+        controls.innerHTML = `
+          <button class="call-action-btn btn-hangup" onclick="hangupCall()">📵</button>
+        `;
+      }
+      document.getElementById('call-modal').style.display = 'flex';
+    }
+
+    function startCallTimer() {
+      let seconds = 0;
+      const statusEl = document.getElementById('call-status-text');
+      document.getElementById('call-controls').innerHTML = `
+        <button class="call-action-btn btn-mute" id="mute-btn" onclick="toggleMute()">🎤</button>
+        <button class="call-action-btn btn-hangup" onclick="hangupCall()">📵</button>
+      `;
+      clearInterval(callTimerInterval);
+      callTimerInterval = setInterval(() => {
+        seconds++;
+        const m = String(Math.floor(seconds / 60)).padStart(2, '0');
+        const s = String(seconds % 60).padStart(2, '0');
+        statusEl.innerText = `通话中 ${m}:${s}`;
+      }, 1000);
+    }
+
+    function toggleMute() {
+      if (!localStream) return;
+      isMuted = !isMuted;
+      localStream.getAudioTracks().forEach(t => t.enabled = !isMuted);
+      document.getElementById('mute-btn').style.background = isMuted ? '#e54d42' : '#4a5058';
+    }
+
+    function hangupCall() {
+      if (activeCallPeerId) {
+        socket.emit('hangup_call', { targetUserId: activeCallPeerId });
+      }
+      cleanupCall();
+    }
+
+    function cleanupCall() {
+      clearInterval(callTimerInterval);
+      if (peerConnection) { peerConnection.close(); peerConnection = null; }
+      if (localStream) { localStream.getTracks().forEach(t => t.stop()); localStream = null; }
+      activeCallPeerId = null;
+      pendingOffer = null;
+      isMuted = false;
+      document.getElementById('call-modal').style.display = 'none';
+    }
+
+    function escapeHtml(text) {
+      const div = document.createElement('div');
+      div.innerText = text;
+      return div.innerHTML;
+    }
+  </script>
+</body>
+</html>
