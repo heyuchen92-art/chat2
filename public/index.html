@@ -30,7 +30,7 @@
 
     /* 主窗口 */
     #chat-app {
-      display: none; width: 1060px; height: 88vh; background: #fff;
+      display: none; width: 1080px; height: 88vh; background: #fff;
       border-radius: 14px; overflow: hidden; box-shadow: 0 12px 36px rgba(0,0,0,0.12);
     }
 
@@ -39,7 +39,11 @@
     .user-profile {
       padding: 16px; background: #22252a; display: flex; justify-content: space-between; align-items: center;
     }
-    .user-profile .name { font-weight: bold; font-size: 15px; }
+    .user-profile .name { font-weight: bold; font-size: 15px; display: flex; align-items: center; gap: 6px; }
+    .admin-badge {
+      background: linear-gradient(135deg, #f59e0b, #d97706); color: #fff;
+      font-size: 10px; padding: 2px 6px; border-radius: 4px; font-weight: 600;
+    }
     .user-profile .email { font-size: 11px; color: #999; margin-top: 2px; }
     .logout-btn { background: #e54d42; border: none; color: #fff; padding: 5px 10px; border-radius: 5px; cursor: pointer; font-size: 12px; }
 
@@ -78,9 +82,15 @@
     .chat-main { flex: 1; display: flex; flex-direction: column; background: #f3f4f6; position: relative; }
     .chat-header {
       padding: 14px 20px; background: #fff; border-bottom: 1px solid #e5e7eb;
-      display: flex; justify-content: space-between; align-items: center;
+      display: flex; justify-content: space-between; align-items: center; min-height: 58px;
     }
+    .header-title-wrap { display: flex; align-items: center; gap: 10px; }
     .chat-header-title { font-weight: bold; font-size: 16px; color: #222; }
+    .typing-indicator {
+      font-size: 12px; color: #07c160; font-weight: 500; animation: pulse 1.2s infinite;
+    }
+    @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.4; } }
+
     .header-actions { display: flex; gap: 8px; align-items: center; }
     .voice-call-btn {
       background: #07c160; color: #fff; border: none; padding: 7px 14px;
@@ -92,7 +102,6 @@
     .voice-call-btn.invite-btn { background: #f59e0b; }
     .voice-call-btn.invite-btn:hover { background: #d97706; }
 
-    /* 群聊顶部多人语音状态条 */
     #group-voice-bar {
       display: none; background: #eef6ff; border-bottom: 1px solid #bfdbfe;
       padding: 10px 20px; justify-content: space-between; align-items: center; font-size: 13px; color: #1e3a8a;
@@ -150,6 +159,41 @@
       padding: 10px 22px; background: #07c160; color: #fff; border: none; border-radius: 8px; cursor: pointer; font-size: 14px; font-weight: 500;
     }
 
+    /* ================= 小游戏中心视图 ================= */
+    #games-view {
+      display: none; flex: 1; flex-direction: column; background: #f3f4f6; overflow: hidden;
+    }
+    .games-grid {
+      padding: 20px; overflow-y: auto; display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 16px;
+    }
+    .game-card {
+      background: #fff; border-radius: 12px; padding: 18px; box-shadow: 0 2px 8px rgba(0,0,0,0.06);
+      display: flex; flex-direction: column; justify-content: space-between; position: relative;
+    }
+    .game-card h4 { font-size: 16px; color: #111; margin-bottom: 6px; padding-right: 36px; }
+    .game-card p { font-size: 12px; color: #666; margin-bottom: 14px; line-height: 1.4; min-height: 34px; }
+    .game-play-btn {
+      width: 100%; padding: 8px; background: #8b5cf6; color: #fff; border: none; border-radius: 8px;
+      cursor: pointer; font-size: 13px; font-weight: 500;
+    }
+    .game-play-btn:hover { background: #7c3aed; }
+    .game-del-btn {
+      position: absolute; top: 14px; right: 14px; background: #fee2e2; color: #dc2626;
+      border: none; padding: 4px 8px; border-radius: 6px; font-size: 11px; cursor: pointer;
+    }
+    .game-del-btn:hover { background: #fecaca; }
+
+    /* 小游戏游玩全屏/内嵌容器 */
+    #game-player-box {
+      display: none; flex: 1; flex-direction: column; background: #111;
+    }
+    .game-player-bar {
+      padding: 10px 20px; background: #1f2937; color: #fff; display: flex; justify-content: space-between; align-items: center;
+    }
+    #game-iframe {
+      flex: 1; width: 100%; border: none; background: #fff;
+    }
+
     /* 弹窗样式 */
     .modal-overlay {
       display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.55);
@@ -159,8 +203,8 @@
       background: #fff; padding: 24px; border-radius: 12px; width: 360px; box-shadow: 0 10px 30px rgba(0,0,0,0.2);
     }
     .modal-box h3 { margin-bottom: 14px; font-size: 17px; color: #222; }
-    .modal-box input[type="text"] {
-      width: 100%; padding: 10px; border: 1px solid #ddd; border-radius: 6px; margin-bottom: 12px; outline: none;
+    .modal-box input[type="text"], .modal-box textarea {
+      width: 100%; padding: 10px; border: 1px solid #ddd; border-radius: 6px; margin-bottom: 12px; outline: none; font-size: 13px;
     }
     .member-select-list { max-height: 190px; overflow-y: auto; border: 1px solid #eee; border-radius: 6px; padding: 8px; margin-bottom: 14px; }
     .member-option { display: flex; align-items: center; gap: 8px; padding: 6px 4px; font-size: 14px; }
@@ -209,12 +253,15 @@
     </div>
   </div>
 
-  <!-- 聊天主界面 -->
+  <!-- 主应用界面 -->
   <div id="chat-app">
     <div class="sidebar">
       <div class="user-profile">
         <div>
-          <div class="name" id="current-username">用户</div>
+          <div class="name">
+            <span id="current-username">用户</span>
+            <span class="admin-badge" id="admin-badge" style="display: none;">管理员</span>
+          </div>
           <div class="email" id="current-email">user@example.com</div>
         </div>
         <button class="logout-btn" onclick="logout()">退出</button>
@@ -231,9 +278,13 @@
       <div class="chat-list" id="chat-list"></div>
     </div>
 
-    <div class="chat-main">
+    <!-- 右侧聊天视图 -->
+    <div class="chat-main" id="chat-view">
       <div class="chat-header">
-        <div class="chat-header-title" id="chat-title">🌐 公共聊天大厅</div>
+        <div class="header-title-wrap">
+          <div class="chat-header-title" id="chat-title">🌐 公共聊天大厅</div>
+          <div class="typing-indicator" id="typing-indicator"></div>
+        </div>
         <div class="header-actions">
           <button class="voice-call-btn invite-btn" id="invite-group-btn" style="display: none;" onclick="openInviteModal()">➕ 拉人</button>
           <button class="voice-call-btn" id="private-voice-btn" style="display: none;" onclick="startPrivateVoiceCall()">📞 语音通话</button>
@@ -256,9 +307,29 @@
         <button class="tool-btn" title="发送视频" onclick="document.getElementById('video-input').click()">🎬</button>
         <input type="file" id="image-input" accept="image/*" style="display: none;" onchange="uploadAndSendMedia(event)" />
         <input type="file" id="video-input" accept="video/*" style="display: none;" onchange="uploadAndSendMedia(event)" />
-        <input type="text" id="msg-input" placeholder="输入消息，按 Enter 发送..." onkeypress="if(event.key==='Enter') sendTextMessage()" />
+        <input type="text" id="msg-input" placeholder="输入消息，按 Enter 发送..." oninput="handleTypingInput()" onkeypress="if(event.key==='Enter') sendTextMessage()" />
         <button class="send-btn" onclick="sendTextMessage()">发送</button>
       </div>
+    </div>
+
+    <!-- 右侧小游戏中心视图 -->
+    <div id="games-view">
+      <div class="chat-header">
+        <div class="chat-header-title">🎮 休闲小游戏中心</div>
+        <div class="header-actions">
+          <button class="voice-call-btn" id="admin-upload-game-btn" style="display: none; background: #8b5cf6;" onclick="openUploadGameModal()">⬆️ 上传小游戏</button>
+        </div>
+      </div>
+      <div class="games-grid" id="games-grid"></div>
+    </div>
+
+    <!-- 小游戏运行 iframe 视图 -->
+    <div id="game-player-box">
+      <div class="game-player-bar">
+        <span id="playing-game-title" style="font-weight: bold;">正在游玩</span>
+        <button onclick="closeGamePlayer()" style="background: #e54d42; color: #fff; border: none; padding: 6px 14px; border-radius: 6px; cursor: pointer;">退出游戏</button>
+      </div>
+      <iframe id="game-iframe" src=""></iframe>
     </div>
   </div>
 
@@ -267,7 +338,7 @@
     <div class="modal-box">
       <h3>创建新群聊</h3>
       <input type="text" id="group-name-input" placeholder="请输入群聊名称..." />
-      <div style="font-size: 12px; color: #666; margin-bottom: 6px;">选择要拉入的好友（创建后也可随时拉人）：</div>
+      <div style="font-size: 12px; color: #666; margin-bottom: 6px;">选择要拉入的好友：</div>
       <div class="member-select-list" id="group-member-list"></div>
       <div class="modal-btns">
         <button style="background: #eee;" onclick="closeGroupModal()">取消</button>
@@ -287,6 +358,20 @@
       <div class="modal-btns">
         <button style="background: #eee;" onclick="closeInviteModal()">取消</button>
         <button style="background: #f59e0b; color: #fff;" onclick="submitInviteMembers()">确认邀请</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 管理员上传小游戏弹窗 -->
+  <div class="modal-overlay" id="upload-game-modal">
+    <div class="modal-box">
+      <h3>⬆️ 上传网页小游戏 (.html)</h3>
+      <input type="text" id="game-title-input" placeholder="小游戏名称（例如：贪吃蛇）" />
+      <textarea id="game-desc-input" rows="2" placeholder="简短游戏玩法介绍（可选）"></textarea>
+      <input type="file" id="game-file-input" accept=".html,text/html" style="margin-bottom: 14px; font-size: 13px;" />
+      <div class="modal-btns">
+        <button style="background: #eee;" onclick="closeUploadGameModal()">取消</button>
+        <button style="background: #8b5cf6; color: #fff;" onclick="submitUploadGame()">确认上传</button>
       </div>
     </div>
   </div>
@@ -311,6 +396,7 @@
 
   <script src="/socket.io/socket.io.js"></script>
   <script>
+    const ADMIN_EMAIL = 'yuchenhe08@gmail.com';
     const BASE_TITLE = '私有聊天室 Pro';
     const EMOJIS = [
       '😀','😂','🤣','😊','😍','🥰','😘','😜','🤔','😎','😭','😡','😱','🥳','😴','🤮',
@@ -326,7 +412,14 @@
     let friends = [];
     let groups = [];
     let unreadCounts = {};
+    let isAdminUser = false;
 
+    // 正在输入状态定时器
+    let typingTimeout = null;
+    let isCurrentlyTyping = false;
+    let typingUsersMap = {}; // senderId -> { name, timer }
+
+    // WebRTC 状态
     let peerConnection = null;
     let localStream = null;
     let activeCallPeerId = null;
@@ -341,7 +434,7 @@
 
     const rtcConfig = { iceServers: [{ urls: 'stun:stun.l.google.com:19302' }] };
 
-    // ================= 浏览器标签页 Favicon 动态小红点 & 提示音 =================
+    // ================= 浏览器标签页 Favicon 动态小红点 =================
     function updateTabFaviconBadge(totalUnread) {
       const canvas = document.createElement('canvas');
       canvas.width = 64;
@@ -418,7 +511,7 @@
     }
 
     document.addEventListener('visibilitychange', () => {
-      if (!document.hidden && currentUser) {
+      if (!document.hidden && currentUser && currentChat.type !== 'games') {
         const currentKey = `${currentChat.type}_${currentChat.id}`;
         if (unreadCounts[currentKey]) {
           unreadCounts[currentKey] = 0;
@@ -438,6 +531,7 @@
         const input = document.getElementById('msg-input');
         input.value += em;
         input.focus();
+        handleTypingInput();
       };
       picker.appendChild(span);
     });
@@ -488,10 +582,48 @@
       document.getElementById('current-username').innerText = currentUser.username;
       document.getElementById('current-email').innerText = currentUser.email;
 
+      isAdminUser = currentUser.email?.toLowerCase() === ADMIN_EMAIL.toLowerCase();
+      document.getElementById('admin-badge').style.display = isAdminUser ? 'inline-block' : 'none';
+      document.getElementById('admin-upload-game-btn').style.display = isAdminUser ? 'flex' : 'none';
+
       socket = io({ auth: { token } });
       socket.on('connect_error', () => logout());
 
+      // 接收「对方正在输入」状态
+      socket.on('user_typing', ({ senderId, senderName, chatType, targetId, isTyping }) => {
+        if (senderId === currentUser.id) return;
+        let isMatch = false;
+        if (chatType === 'public' && currentChat.type === 'public') isMatch = true;
+        else if (chatType === 'group' && currentChat.type === 'group' && currentChat.id === targetId) isMatch = true;
+        else if (chatType === 'private' && currentChat.type === 'private' && currentChat.id === senderId) isMatch = true;
+
+        if (!isMatch) return;
+
+        if (isTyping) {
+          if (typingUsersMap[senderId]?.timer) clearTimeout(typingUsersMap[senderId].timer);
+          typingUsersMap[senderId] = {
+            name: senderName,
+            timer: setTimeout(() => {
+              delete typingUsersMap[senderId];
+              renderTypingIndicator();
+            }, 3000)
+          };
+        } else {
+          if (typingUsersMap[senderId]?.timer) clearTimeout(typingUsersMap[senderId].timer);
+          delete typingUsersMap[senderId];
+        }
+        renderTypingIndicator();
+      });
+
+      // 接收新消息
       socket.on('receive_message', (msg) => {
+        // 对方发出消息后立即清除其正在输入提示
+        if (typingUsersMap[msg.sender_id]) {
+          clearTimeout(typingUsersMap[msg.sender_id].timer);
+          delete typingUsersMap[msg.sender_id];
+          renderTypingIndicator();
+        }
+
         let contextKey = '';
         if (msg.chat_type === 'public') contextKey = 'public_0';
         else if (msg.chat_type === 'group') contextKey = `group_${msg.target_id}`;
@@ -529,6 +661,11 @@
 
       socket.on('recall_error', ({ message }) => alert(message));
 
+      // 小游戏列表实时刷新
+      socket.on('games_updated', () => {
+        if (currentChat.type === 'games') loadGamesList();
+      });
+
       socket.on('friend_request', (req) => {
         renderFriendRequest(req);
         playNotificationSound();
@@ -551,7 +688,7 @@
         }
       });
 
-      // 一对一 WebRTC 信令
+      // WebRTC 信令
       socket.on('incoming_call', ({ fromUserId, fromUsername, offer }) => {
         if (activeCallPeerId || activeVoiceRoomKey) return;
         activeCallPeerId = fromUserId;
@@ -580,7 +717,6 @@
 
       socket.on('call_ended', () => cleanupPrivateCall());
 
-      // 群聊多人 WebRTC 信令
       socket.on('voice_room_updated', ({ roomKey, members }) => {
         const currentKey = `${currentChat.type}_${currentChat.id}`;
         if (roomKey === currentKey || roomKey === activeVoiceRoomKey) {
@@ -630,11 +766,49 @@
       selectChat('public', 0, '🌐 公共聊天大厅');
     }
 
+    // ================= 输入状态发送与展示 =================
+    function handleTypingInput() {
+      if (currentChat.type === 'games' || !socket) return;
+      if (!isCurrentlyTyping) {
+        isCurrentlyTyping = true;
+        socket.emit('typing', { chatType: currentChat.type, targetId: currentChat.id, isTyping: true });
+      }
+      clearTimeout(typingTimeout);
+      typingTimeout = setTimeout(() => {
+        stopTypingStatus();
+      }, 2000);
+    }
+
+    function stopTypingStatus() {
+      if (isCurrentlyTyping && socket && currentChat.type !== 'games') {
+        isCurrentlyTyping = false;
+        socket.emit('typing', { chatType: currentChat.type, targetId: currentChat.id, isTyping: false });
+      }
+      clearTimeout(typingTimeout);
+    }
+
+    function renderTypingIndicator() {
+      const el = document.getElementById('typing-indicator');
+      const names = Object.values(typingUsersMap).map(u => u.name);
+      if (names.length === 0) {
+        el.innerText = '';
+      } else if (currentChat.type === 'private') {
+        el.innerText = '对方正在输入...';
+      } else {
+        el.innerText = `${names.join('、')} 正在输入...`;
+      }
+    }
+
     async function loadInitialData() {
       const res = await fetch('/api/init-data', { headers: { 'Authorization': `Bearer ${token}` } });
       const data = await res.json();
       friends = data.friends || [];
       groups = data.groups || [];
+      if (typeof data.isAdmin === 'boolean') {
+        isAdminUser = data.isAdmin;
+        document.getElementById('admin-badge').style.display = isAdminUser ? 'inline-block' : 'none';
+        document.getElementById('admin-upload-game-btn').style.display = isAdminUser ? 'flex' : 'none';
+      }
       renderSidebarList();
 
       const reqBox = document.getElementById('friend-requests');
@@ -648,6 +822,9 @@
         <div class="chat-item ${currentChat.type === 'public' ? 'active' : ''}" data-key="public_0" onclick="selectChat('public', 0, '🌐 公共聊天大厅')">
           <div class="chat-item-info"><span>🌐 公共聊天大厅</span></div>
           <span class="unread-badge" id="badge-public_0">0</span>
+        </div>
+        <div class="chat-item ${currentChat.type === 'games' ? 'active' : ''}" data-key="games_0" onclick="openGamesCenter()">
+          <div class="chat-item-info"><span>🎮 小游戏中心</span></div>
         </div>
       `;
 
@@ -683,6 +860,103 @@
       Object.keys(unreadCounts).forEach(updateBadge);
     }
 
+    // ================= 小游戏中心与管理员上传/删除 =================
+    async function openGamesCenter() {
+      stopTypingStatus();
+      currentChat = { type: 'games', id: 0, title: '🎮 小游戏中心' };
+      document.querySelectorAll('.chat-item').forEach(el => {
+        el.classList.toggle('active', el.dataset.key === 'games_0');
+      });
+
+      document.getElementById('chat-view').style.display = 'none';
+      document.getElementById('game-player-box').style.display = 'none';
+      document.getElementById('games-view').style.display = 'flex';
+
+      await loadGamesList();
+    }
+
+    async function loadGamesList() {
+      const res = await fetch('/api/games', { headers: { 'Authorization': `Bearer ${token}` } });
+      const data = await res.json();
+      const grid = document.getElementById('games-grid');
+      const games = data.games || [];
+
+      if (games.length === 0) {
+        grid.innerHTML = `<div style="color:#888; font-size:14px;">暂无小游戏${isAdminUser ? '，点击右上角「上传小游戏」添加第一个游戏吧！' : '，等待管理员上传~'}</div>`;
+        return;
+      }
+
+      grid.innerHTML = games.map(g => `
+        <div class="game-card">
+          ${isAdminUser ? `<button class="game-del-btn" onclick="deleteGame(${g.id})">删除</button>` : ''}
+          <div>
+            <h4>🕹️ ${escapeHtml(g.title)}</h4>
+            <p>${escapeHtml(g.description || '点击下方按钮立即开始游玩')}</p>
+          </div>
+          <button class="game-play-btn" onclick="playGame('${escapeHtml(g.title)}', '${g.file_url}')">开始游戏</button>
+        </div>
+      `).join('');
+    }
+
+    function openUploadGameModal() {
+      document.getElementById('upload-game-modal').style.display = 'flex';
+    }
+
+    function closeUploadGameModal() {
+      document.getElementById('upload-game-modal').style.display = 'none';
+    }
+
+    async function submitUploadGame() {
+      const title = document.getElementById('game-title-input').value.trim();
+      const description = document.getElementById('game-desc-input').value.trim();
+      const fileInput = document.getElementById('game-file-input');
+      if (!fileInput.files[0]) return alert('请选择 .html 格式的小游戏文件');
+
+      const formData = new FormData();
+      formData.append('title', title);
+      formData.append('description', description);
+      formData.append('gameFile', fileInput.files[0]);
+
+      const res = await fetch('/api/games/upload', {
+        method: 'POST',
+        headers: { 'Authorization': `Bearer ${token}` },
+        body: formData
+      });
+      const data = await res.json();
+      if (!res.ok) return alert(data.error || '上传失败');
+
+      closeUploadGameModal();
+      document.getElementById('game-title-input').value = '';
+      document.getElementById('game-desc-input').value = '';
+      fileInput.value = '';
+      await loadGamesList();
+    }
+
+    async function deleteGame(gameId) {
+      if (!confirm('确定要删除这个小游戏吗？')) return;
+      const res = await fetch(`/api/games/${gameId}`, {
+        method: 'DELETE',
+        headers: { 'Authorization': `Bearer ${token}` }
+      });
+      const data = await res.json();
+      if (!res.ok) return alert(data.error || '删除失败');
+      await loadGamesList();
+    }
+
+    function playGame(title, url) {
+      document.getElementById('games-view').style.display = 'none';
+      document.getElementById('game-player-box').style.display = 'flex';
+      document.getElementById('playing-game-title').innerText = `🕹️ ${title}`;
+      document.getElementById('game-iframe').src = url;
+    }
+
+    function closeGamePlayer() {
+      document.getElementById('game-iframe').src = '';
+      document.getElementById('game-player-box').style.display = 'none';
+      document.getElementById('games-view').style.display = 'flex';
+    }
+
+    // ================= 好友与群聊操作 =================
     function renderFriendRequest(req) {
       const box = document.getElementById('friend-requests');
       const div = document.createElement('div');
@@ -725,7 +999,6 @@
       }
     }
 
-    // 创建群聊弹窗
     function openGroupModal() {
       const list = document.getElementById('group-member-list');
       list.innerHTML = friends.length === 0
@@ -762,7 +1035,6 @@
       selectChat('group', data.group.id, `👥 ${data.group.name}`);
     }
 
-    // ================= 群聊创建后随时拉人弹窗 =================
     async function openInviteModal() {
       if (currentChat.type !== 'group') return;
       const groupId = currentChat.id;
@@ -774,13 +1046,11 @@
       const existingMembers = data.members || [];
       const existingIds = new Set(existingMembers.map(m => m.id));
 
-      // 展示当前已在群的成员
       const existingBox = document.getElementById('existing-group-members');
       existingBox.innerHTML = existingMembers
         .map(m => `<span class="existing-tag">${escapeHtml(m.username)}</span>`)
         .join('');
 
-      // 过滤出尚未加入该群的好友
       const availableFriends = friends.filter(f => !existingIds.has(f.id));
       const inviteList = document.getElementById('invite-friend-list');
       inviteList.innerHTML = availableFriends.length === 0
@@ -816,6 +1086,15 @@
     }
 
     async function selectChat(type, id, title) {
+      stopTypingStatus();
+      typingUsersMap = {};
+      renderTypingIndicator();
+
+      document.getElementById('games-view').style.display = 'none';
+      document.getElementById('game-player-box').style.display = 'none';
+      document.getElementById('game-iframe').src = '';
+      document.getElementById('chat-view').style.display = 'flex';
+
       currentChat = { type, id, title };
       document.getElementById('chat-title').innerText = title;
       document.getElementById('invite-group-btn').style.display = type === 'group' ? 'flex' : 'none';
@@ -859,6 +1138,7 @@
       const content = input.value.trim();
       if (!content) return;
 
+      stopTypingStatus();
       socket.emit('send_message', {
         chatType: currentChat.type,
         targetId: currentChat.id,
@@ -950,7 +1230,6 @@
     }
 
     // ================= 群聊多人 WebRTC 语音通话 =================
-
     async function joinGroupVoice() {
       if (activeCallPeerId) return alert('请先结束当前一对一通话');
       const targetRoomKey = `${currentChat.type}_${currentChat.id}`;
@@ -1048,7 +1327,6 @@
     }
 
     // ================= 一对一私聊 WebRTC 语音通话 =================
-
     async function startPrivateVoiceCall() {
       if (currentChat.type !== 'private') return;
       if (activeVoiceRoomKey) leaveGroupVoice();
