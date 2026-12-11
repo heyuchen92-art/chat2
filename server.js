@@ -1,349 +1,383 @@
+const express = require('express');
 const http = require('http');
-const fs = require('fs');
+const { Server } = require('socket.io');
+const sqlite3 = require('sqlite3').verbose();
+const bcrypt = require('bcryptjs');
+const jwt = require('jsonwebtoken');
+const multer = require('multer');
 const path = require('path');
-const crypto = require('crypto');
+const fs = require('fs');
 
-const PORT = process.env.PORT || 3000;
-const MESSAGE_FILE = path.join(__dirname, 'message.json');
+const app = express();
+const server = http.createServer(app);
+const io = new Server(server, { maxHttpBufferSize: 1e7 });
 
-// ========== 消息持久化 ==========
-let messages = [];
-try {
-  if (fs.existsSync(MESSAGE_FILE)) {
-    messages = JSON.parse(fs.readFileSync(MESSAGE_FILE, 'utf8'));
+const JWT_SECRET = 'change_this_secret_key_in_production_2026';
+const PORT = 3000;
+
+// 确保图片上传目录存在
+const uploadDir = path.join(__dirname, 'public/uploads');
+if (!fs.existsSync(uploadDir)) fs.mkdirSync(uploadDir, { recursive: true });
+
+// 配置本地图片存储
+const storage = multer.diskStorage({
+  destination: (req, file, cb) => cb(null, uploadDir),
+  filename: (req, file, cb) => {
+    const ext = path.extname(file.originalname) || '.png';
+    cb(null, `${Date.now()}-${Math.round(Math.random() * 1e6)}${ext}`);
   }
-} catch (e) {
-  console.error('读取消息文件失败:', e);
-}
+});
+const upload = multer({
+  storage,
+  limits: { fileSize: 8 * 1024 * 1024 },
+  fileFilter: (req, file, cb) => {
+    if (file.mimetype.startsWith('image/')) cb(null, true);
+    else cb(new Error('仅支持上传图片'));
+  }
+});
 
-function saveMessages() {
+app.use(express.json());
+app.use(express.static(path.join(__dirname, 'public')));
+
+// ================= 1. 初始化 SQLite 本地数据库 =================
+const db = new sqlite3.Database('./chat_data.db', (err) => {
+  if (err) console.error('数据库连接失败:', err.message);
+  else console.log('已连接到本地 SQLite 数据库: chat_data.db');
+});
+
+db.serialize(() => {
+  db.run(`CREATE TABLE IF NOT EXISTS users (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    email TEXT UNIQUE NOT NULL,
+    username TEXT UNIQUE NOT NULL,
+    password TEXT NOT NULL,
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+  )`);
+
+  db.run(`CREATE TABLE IF NOT EXISTS friends (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL,
+    friend_id INTEGER NOT NULL,
+    status TEXT NOT NULL,
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE(user_id, friend_id)
+  )`);
+
+  db.run(`CREATE TABLE IF NOT EXISTS groups (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL,
+    owner_id INTEGER NOT NULL,
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+  )`);
+
+  db.run(`CREATE TABLE IF NOT EXISTS group_members (
+    group_id INTEGER NOT NULL,
+    user_id INTEGER NOT NULL,
+    PRIMARY KEY (group_id, user_id)
+  )`);
+
+  db.run(`CREATE TABLE IF NOT EXISTS messages (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    sender_id INTEGER NOT NULL,
+    target_id INTEGER NOT NULL,
+    chat_type TEXT NOT NULL,
+    msg_type TEXT DEFAULT 'text',
+    content TEXT NOT NULL,
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+  )`);
+});
+
+function authMiddleware(req, res, next) {
+  const token = req.headers.authorization?.split(' ')[1];
+  if (!token) return res.status(401).json({ error: '未登录' });
   try {
-    fs.writeFileSync(MESSAGE_FILE, JSON.stringify(messages.slice(-500)));
-  } catch (e) {
-    console.error('保存消息失败:', e);
+    req.user = jwt.verify(token, JWT_SECRET);
+    next();
+  } catch {
+    res.status(401).json({ error: '登录已过期' });
   }
 }
 
-// ========== 用户与角色系统 ==========
-const SUPER_ADMIN = { username: 'gugugaga', password: '08130909gM' };
-let users = {}; // { socketId: { nickname, role } }
-let bannedUsers = {}; // { nickname: { until, permanent } }
+const onlineUsers = new Map();
 
-function getRole(nickname) {
-  if (nickname === SUPER_ADMIN.username) return 'super_admin';
-  const user = Object.values(users).find(u => u.nickname === nickname);
-  return user ? user.role : 'user';
-}
+// ================= 2. 邮箱 + 密码 认证 API =================
 
-// ========== WebSocket 实现（零依赖） ==========
-function handleWebSocket(socket, req) {
-  const key = req.headers['sec-websocket-key'];
-  const accept = crypto
-    .createHash('sha1')
-    .update(key + '258EAFA5-E914-47DA-95CA-C5AB0DC85B11')
-    .digest('base64');
+app.post('/api/register', async (req, res) => {
+  const { email, username, password } = req.body;
+  const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+  if (!email || !emailRegex.test(email)) return res.status(400).json({ error: '请输入有效的邮箱地址' });
+  if (!username || username.trim().length < 2) return res.status(400).json({ error: '昵称至少2个字符' });
+  if (!password || password.length < 6) return res.status(400).json({ error: '密码至少6位' });
 
-  const headers = [
-    'HTTP/1.1 101 Switching Protocols',
-    'Upgrade: websocket',
-    'Connection: Upgrade',
-    `Sec-WebSocket-Accept: ${accept}`,
-    '\r\n'
-  ];
-  socket.write(headers.join('\r\n'));
+  const cleanEmail = email.trim().toLowerCase();
+  const cleanName = username.trim();
+  const hashed = await bcrypt.hash(password, 10);
 
-  let buffer = Buffer.alloc(0);
-  let currentUser = null;
-
-  function sendMessage(obj) {
-    const data = Buffer.from(JSON.stringify(obj));
-    const len = data.length;
-    let header;
-    if (len < 126) {
-      header = Buffer.from([0x81, len]);
-    } else if (len < 65536) {
-      header = Buffer.alloc(4);
-      header[0] = 0x81;
-      header[1] = 126;
-      header.writeUInt16BE(len, 2);
-    } else {
-      header = Buffer.alloc(10);
-      header[0] = 0x81;
-      header[1] = 127;
-      header.writeBigUInt64BE(BigInt(len), 2);
+  db.run(
+    'INSERT INTO users (email, username, password) VALUES (?, ?, ?)',
+    [cleanEmail, cleanName, hashed],
+    function (err) {
+      if (err) {
+        if (err.message.includes('users.email')) return res.status(400).json({ error: '该邮箱已注册' });
+        if (err.message.includes('users.username')) return res.status(400).json({ error: '该昵称已被占用' });
+        return res.status(400).json({ error: '注册失败' });
+      }
+      const user = { id: this.lastID, email: cleanEmail, username: cleanName };
+      const token = jwt.sign(user, JWT_SECRET, { expiresIn: '30d' });
+      res.json({ token, user });
     }
-    socket.write(Buffer.concat([header, data]));
-  }
+  );
+});
 
-  function broadcast(obj, excludeSocket) {
-    for (const id in users) {
-      if (id !== excludeSocket) {
-        // 通过全局 clients 发送
-        const client = clients.get(id);
-        if (client) {
-          const data = Buffer.from(JSON.stringify(obj));
-          const len = data.length;
-          let header;
-          if (len < 126) {
-            header = Buffer.from([0x81, len]);
-          } else if (len < 65536) {
-            header = Buffer.alloc(4);
-            header[0] = 0x81;
-            header[1] = 126;
-            header.writeUInt16BE(len, 2);
-          } else {
-            header = Buffer.alloc(10);
-            header[0] = 0x81;
-            header[1] = 127;
-            header.writeBigUInt64BE(BigInt(len), 2);
+app.post('/api/login', (req, res) => {
+  const { email, password } = req.body;
+  if (!email || !password) return res.status(400).json({ error: '请输入邮箱和密码' });
+
+  db.get('SELECT * FROM users WHERE email = ?', [email.trim().toLowerCase()], async (err, row) => {
+    if (err || !row) return res.status(400).json({ error: '邮箱未注册' });
+    const ok = await bcrypt.compare(password, row.password);
+    if (!ok) return res.status(400).json({ error: '密码错误' });
+
+    const user = { id: row.id, email: row.email, username: row.username };
+    const token = jwt.sign(user, JWT_SECRET, { expiresIn: '30d' });
+    res.json({ token, user });
+  });
+});
+
+// ================= 3. 初始化数据与社交接口 =================
+
+app.get('/api/init-data', authMiddleware, (req, res) => {
+  const userId = req.user.id;
+  const friendsSql = `
+    SELECT u.id, u.username, u.email FROM users u
+    JOIN friends f ON (f.user_id = u.id OR f.friend_id = u.id)
+    WHERE (f.user_id = ? OR f.friend_id = ?) AND f.status = 'accepted' AND u.id != ?
+  `;
+  const requestsSql = `
+    SELECT f.id as request_id, u.id as user_id, u.username, u.email FROM friends f
+    JOIN users u ON f.user_id = u.id
+    WHERE f.friend_id = ? AND f.status = 'pending'
+  `;
+  const groupsSql = `
+    SELECT g.id, g.name, g.owner_id FROM groups g
+    JOIN group_members gm ON g.id = gm.group_id
+    WHERE gm.user_id = ?
+  `;
+
+  db.all(friendsSql, [userId, userId, userId], (err, friends) => {
+    if (err) return res.status(500).json({ error: err.message });
+    const formattedFriends = friends.map(f => ({ ...f, online: onlineUsers.has(f.id) }));
+
+    db.all(requestsSql, [userId], (err, requests) => {
+      if (err) return res.status(500).json({ error: err.message });
+      db.all(groupsSql, [userId], (err, groups) => {
+        if (err) return res.status(500).json({ error: err.message });
+        res.json({ friends: formattedFriends, requests, groups });
+      });
+    });
+  });
+});
+
+app.post('/api/friends/request', authMiddleware, (req, res) => {
+  const userId = req.user.id;
+  const keyword = (req.body.keyword || '').trim();
+  if (!keyword) return res.status(400).json({ error: '请输入对方邮箱或昵称' });
+
+  db.get('SELECT id, username, email FROM users WHERE email = ? OR username = ?', [keyword.toLowerCase(), keyword], (err, target) => {
+    if (!target) return res.status(404).json({ error: '未找到该用户' });
+    if (target.id === userId) return res.status(400).json({ error: '不能添加自己' });
+
+    db.get(
+      'SELECT * FROM friends WHERE (user_id = ? AND friend_id = ?) OR (user_id = ? AND friend_id = ?)',
+      [userId, target.id, target.id, userId],
+      (err, existing) => {
+        if (existing) {
+          return res.status(400).json({ error: existing.status === 'accepted' ? '你们已经是好友了' : '申请已发送，请等待验证' });
+        }
+        db.run('INSERT INTO friends (user_id, friend_id, status) VALUES (?, ?, "pending")', [userId, target.id], function (err) {
+          if (err) return res.status(500).json({ error: '发送失败' });
+          const targetSocket = onlineUsers.get(target.id);
+          if (targetSocket) {
+            io.to(targetSocket).emit('friend_request', {
+              request_id: this.lastID,
+              user_id: userId,
+              username: req.user.username,
+              email: req.user.email
+            });
           }
-          client.write(Buffer.concat([header, data]));
+          res.json({ message: '好友请求已发送' });
+        });
+      }
+    );
+  });
+});
+
+app.post('/api/friends/respond', authMiddleware, (req, res) => {
+  const { requestId, action } = req.body;
+  const userId = req.user.id;
+
+  db.get('SELECT * FROM friends WHERE id = ? AND friend_id = ?', [requestId, userId], (err, request) => {
+    if (!request) return res.status(404).json({ error: '请求不存在' });
+    if (action === 'accept') {
+      db.run('UPDATE friends SET status = "accepted" WHERE id = ?', [requestId], () => {
+        const senderSocket = onlineUsers.get(request.user_id);
+        if (senderSocket) {
+          io.to(senderSocket).emit('friend_accepted', {
+            id: userId,
+            username: req.user.username,
+            email: req.user.email,
+            online: true
+          });
         }
-      }
-    }
-  }
-
-  socket.on('data', (chunk) => {
-    buffer = Buffer.concat([buffer, chunk]);
-
-    while (buffer.length >= 2) {
-      const opcode = buffer[0] & 0x0f;
-      const masked = (buffer[1] & 0x80) !== 0;
-      let payloadLen = buffer[1] & 0x7f;
-      let offset = 2;
-
-      if (payloadLen === 126) {
-        if (buffer.length < 4) return;
-        payloadLen = buffer.readUInt16BE(2);
-        offset = 4;
-      } else if (payloadLen === 127) {
-        if (buffer.length < 10) return;
-        payloadLen = Number(buffer.readBigUInt64BE(2));
-        offset = 10;
-      }
-
-      if (buffer.length < offset + (masked ? 4 : 0) + payloadLen) return;
-
-      let maskKey = null;
-      if (masked) {
-        maskKey = buffer.slice(offset, offset + 4);
-        offset += 4;
-      }
-
-      let payload = buffer.slice(offset, offset + payloadLen);
-      if (masked) {
-        for (let i = 0; i < payload.length; i++) {
-          payload[i] ^= maskKey[i % 4];
-        }
-      }
-
-      buffer = buffer.slice(offset + payloadLen);
-
-      if (opcode === 0x8) {
-        // 关闭连接
-        if (currentUser) {
-          delete users[currentUser.socketId];
-          broadcast({ type: 'system', content: `${currentUser.nickname} 离开了聊天室` });
-          broadcast({ type: 'user_list', users: Object.values(users).map(u => ({ nickname: u.nickname, role: u.role })) });
-        }
-        socket.end();
-        return;
-      }
-
-      if (opcode === 0x1) {
-        try {
-          const data = JSON.parse(payload.toString('utf8'));
-          handleClientMessage(data);
-        } catch (e) {
-          console.error('解析消息失败:', e);
-        }
-      }
+        res.json({ message: '已同意好友申请' });
+      });
+    } else {
+      db.run('DELETE FROM friends WHERE id = ?', [requestId], () => res.json({ message: '已拒绝' }));
     }
   });
+});
 
-  function handleClientMessage(data) {
-    switch (data.type) {
-      case 'join_chat': {
-        const nickname = data.nickname.trim();
-        if (!nickname) {
-          sendMessage({ type: 'error', content: '昵称不能为空' });
-          return;
-        }
-        if (bannedUsers[nickname]) {
-          const ban = bannedUsers[nickname];
-          if (ban.permanent || ban.until > Date.now()) {
-            sendMessage({ type: 'error', content: '您已被禁言，无法进入聊天室' });
-            return;
+app.post('/api/groups/create', authMiddleware, (req, res) => {
+  const { name, memberIds } = req.body;
+  const ownerId = req.user.id;
+  if (!name || !name.trim()) return res.status(400).json({ error: '请输入群名称' });
+
+  const allMembers = Array.from(new Set([ownerId, ...(memberIds || []).map(Number)]));
+  db.run('INSERT INTO groups (name, owner_id) VALUES (?, ?)', [name.trim(), ownerId], function (err) {
+    if (err) return res.status(500).json({ error: '创建群聊失败' });
+    const groupId = this.lastID;
+    const stmt = db.prepare('INSERT INTO group_members (group_id, user_id) VALUES (?, ?)');
+    allMembers.forEach(uid => stmt.run(groupId, uid));
+    stmt.finalize(() => {
+      const groupObj = { id: groupId, name: name.trim(), owner_id: ownerId };
+      allMembers.forEach(uid => {
+        const sid = onlineUsers.get(uid);
+        if (sid) {
+          const sock = io.sockets.sockets.get(sid);
+          if (sock) {
+            sock.join(`group_${groupId}`);
+            sock.emit('group_created', groupObj);
           }
-          delete bannedUsers[nickname];
         }
-
-        const isSuperAdmin = nickname === SUPER_ADMIN.username;
-        const role = isSuperAdmin ? 'super_admin' : 'user';
-        currentUser = { socketId: crypto.randomBytes(8).toString('hex'), nickname, role };
-        users[currentUser.socketId] = currentUser;
-
-        sendMessage({ type: 'join_success', nickname, role });
-        broadcast({ type: 'system', content: `${nickname} 加入了聊天室` });
-        broadcast({ type: 'user_list', users: Object.values(users).map(u => ({ nickname: u.nickname, role: u.role })) });
-
-        // 发送历史消息
-        messages.forEach(msg => sendMessage(msg));
-        break;
-      }
-
-      case 'chat_message': {
-        if (!currentUser) return;
-        if (bannedUsers[currentUser.nickname]) {
-          const ban = bannedUsers[currentUser.nickname];
-          if (ban.permanent || ban.until > Date.now()) {
-            sendMessage({ type: 'error', content: '您已被禁言，无法发送消息' });
-            return;
-          }
-          delete bannedUsers[currentUser.nickname];
-        }
-
-        const msg = {
-          type: 'chat_message',
-          nickname: currentUser.nickname,
-          role: currentUser.role,
-          content: data.content,
-          time: Date.now()
-        };
-        messages.push(msg);
-        saveMessages();
-        broadcast(msg);
-        break;
-      }
-
-      case 'private_message': {
-        if (!currentUser) return;
-        const target = Object.values(users).find(u => u.nickname === data.target);
-        if (!target) {
-          sendMessage({ type: 'error', content: '用户不存在或不在线' });
-          return;
-        }
-        const msg = {
-          type: 'private_message',
-          from: currentUser.nickname,
-          to: data.target,
-          content: data.content,
-          time: Date.now()
-        };
-        // 发送给接收者
-        const targetClient = clients.get(target.socketId);
-        if (targetClient) {
-          const payload = Buffer.from(JSON.stringify(msg));
-          const len = payload.length;
-          let header;
-          if (len < 126) {
-            header = Buffer.from([0x81, len]);
-          } else if (len < 65536) {
-            header = Buffer.alloc(4);
-            header[0] = 0x81;
-            header[1] = 126;
-            header.writeUInt16BE(len, 2);
-          } else {
-            header = Buffer.alloc(10);
-            header[0] = 0x81;
-            header[1] = 127;
-            header.writeBigUInt64BE(BigInt(len), 2);
-          }
-          targetClient.write(Buffer.concat([header, payload]));
-        }
-        // 发送给发送者
-        sendMessage(msg);
-        break;
-      }
-
-      case 'admin_login': {
-        if (!currentUser) return;
-        if (currentUser.role !== 'super_admin') {
-          sendMessage({ type: 'error', content: '只有超级管理员可以登录管理面板' });
-          return;
-        }
-        if (data.password === SUPER_ADMIN.password) {
-          sendMessage({ type: 'admin_login_success' });
-        } else {
-          sendMessage({ type: 'error', content: '密码错误' });
-        }
-        break;
-      }
-
-      case 'ban_user': {
-        if (!currentUser || currentUser.role !== 'super_admin') {
-          sendMessage({ type: 'error', content: '没有权限' });
-          return;
-        }
-        const target = data.nickname;
-        if (target === SUPER_ADMIN.username) {
-          sendMessage({ type: 'error', content: '不能禁言超级管理员' });
-          return;
-        }
-        if (data.duration === 'permanent') {
-          bannedUsers[target] = { permanent: true };
-        } else {
-          bannedUsers[target] = { until: Date.now() + data.duration * 1000 };
-        }
-        broadcast({ type: 'system', content: `${target} 已被禁言${data.duration === 'permanent' ? '（永久）' : ` ${data.duration} 秒`}` });
-        break;
-      }
-
-      case 'unban_user': {
-        if (!currentUser || currentUser.role !== 'super_admin') {
-          sendMessage({ type: 'error', content: '没有权限' });
-          return;
-        }
-        delete bannedUsers[data.nickname];
-        broadcast({ type: 'system', content: `${data.nickname} 已被解除禁言` });
-        break;
-      }
-
-      case 'set_admin': {
-        if (!currentUser || currentUser.role !== 'super_admin') {
-          sendMessage({ type: 'error', content: '没有权限' });
-          return;
-        }
-        const target = Object.values(users).find(u => u.nickname === data.nickname);
-        if (target) {
-          target.role = 'admin';
-          broadcast({ type: 'system', content: `${data.nickname} 已被任命为管理员` });
-          broadcast({ type: 'user_list', users: Object.values(users).map(u => ({ nickname: u.nickname, role: u.role })) });
-        }
-        break;
-      }
-    }
-  }
-}
-
-// ========== HTTP 服务器（同时处理 WebSocket 升级） ==========
-const clients = new Map(); // socketId -> socket
-
-const server = http.createServer((req, res) => {
-  if (req.url === '/' || req.url === '/index.html') {
-    fs.readFile(path.join(__dirname, 'index.html'), (err, data) => {
-      if (err) {
-        res.writeHead(500);
-        res.end('Error loading index.html');
-        return;
-      }
-      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
-      res.end(data);
+      });
+      res.json({ group: groupObj });
     });
+  });
+});
+
+app.post('/api/upload', authMiddleware, upload.single('image'), (req, res) => {
+  if (!req.file) return res.status(400).json({ error: '未选择图片' });
+  res.json({ url: `/uploads/${req.file.filename}` });
+});
+
+app.get('/api/messages/:chatType/:targetId', authMiddleware, (req, res) => {
+  const userId = req.user.id;
+  const { chatType } = req.params;
+  const targetId = parseInt(req.params.targetId, 10);
+
+  let sql, params;
+  if (chatType === 'public') {
+    sql = `SELECT m.*, u.username as sender_name FROM messages m JOIN users u ON m.sender_id = u.id WHERE m.chat_type = 'public' ORDER BY m.id DESC LIMIT 60`;
+    params = [];
+  } else if (chatType === 'group') {
+    sql = `SELECT m.*, u.username as sender_name FROM messages m JOIN users u ON m.sender_id = u.id WHERE m.chat_type = 'group' AND m.target_id = ? ORDER BY m.id DESC LIMIT 60`;
+    params = [targetId];
   } else {
-    res.writeHead(404);
-    res.end('Not Found');
+    sql = `SELECT m.*, u.username as sender_name FROM messages m JOIN users u ON m.sender_id = u.id WHERE m.chat_type = 'private' AND ((m.sender_id = ? AND m.target_id = ?) OR (m.sender_id = ? AND m.target_id = ?)) ORDER BY m.id DESC LIMIT 60`;
+    params = [userId, targetId, targetId, userId];
+  }
+
+  db.all(sql, params, (err, rows) => {
+    if (err) return res.status(500).json({ error: err.message });
+    res.json(rows.reverse());
+  });
+});
+
+// ================= 4. Socket.IO 实时通信与 WebRTC 信令 =================
+
+io.use((socket, next) => {
+  const token = socket.handshake.auth.token;
+  if (!token) return next(new Error('认证失败'));
+  try {
+    socket.user = jwt.verify(token, JWT_SECRET);
+    next();
+  } catch {
+    next(new Error('Token 无效'));
   }
 });
 
-server.on('upgrade', (req, socket) => {
-  if (req.url === '/ws') {
-    handleWebSocket(socket, req);
-  } else {
-    socket.destroy();
-  }
+io.on('connection', (socket) => {
+  const userId = socket.user.id;
+  const username = socket.user.username;
+
+  onlineUsers.set(userId, socket.id);
+  io.emit('user_status', { userId, online: true });
+
+  db.all('SELECT group_id FROM group_members WHERE user_id = ?', [userId], (err, rows) => {
+    if (!err && rows) rows.forEach(r => socket.join(`group_${r.group_id}`));
+  });
+
+  socket.on('send_message', ({ chatType, targetId, msgType = 'text', content }) => {
+    if (!content || !content.trim()) return;
+    const cleanContent = content.trim();
+
+    db.run(
+      'INSERT INTO messages (sender_id, target_id, chat_type, msg_type, content) VALUES (?, ?, ?, ?, ?)',
+      [userId, targetId, chatType, msgType, cleanContent],
+      function (err) {
+        if (err) return;
+        const msgData = {
+          id: this.lastID,
+          sender_id: userId,
+          sender_name: username,
+          target_id: targetId,
+          chat_type: chatType,
+          msg_type: msgType,
+          content: cleanContent,
+          created_at: new Date().toISOString()
+        };
+
+        if (chatType === 'public') {
+          io.emit('receive_message', msgData);
+        } else if (chatType === 'group') {
+          io.to(`group_${targetId}`).emit('receive_message', msgData);
+        } else if (chatType === 'private') {
+          socket.emit('receive_message', msgData);
+          const targetSocket = onlineUsers.get(targetId);
+          if (targetSocket) io.to(targetSocket).emit('receive_message', msgData);
+        }
+      }
+    );
+  });
+
+  // WebRTC 实时语音信令转发
+  socket.on('call_user', ({ targetUserId, offer }) => {
+    const targetSocket = onlineUsers.get(targetUserId);
+    if (!targetSocket) return socket.emit('call_unavailable', { reason: '对方当前不在线' });
+    io.to(targetSocket).emit('incoming_call', { fromUserId: userId, fromUsername: username, offer });
+  });
+
+  socket.on('answer_call', ({ targetUserId, answer }) => {
+    const targetSocket = onlineUsers.get(targetUserId);
+    if (targetSocket) io.to(targetSocket).emit('call_answered', { fromUserId: userId, answer });
+  });
+
+  socket.on('ice_candidate', ({ targetUserId, candidate }) => {
+    const targetSocket = onlineUsers.get(targetUserId);
+    if (targetSocket) io.to(targetSocket).emit('ice_candidate', { fromUserId: userId, candidate });
+  });
+
+  socket.on('hangup_call', ({ targetUserId }) => {
+    const targetSocket = onlineUsers.get(targetUserId);
+    if (targetSocket) io.to(targetSocket).emit('call_ended', { fromUserId: userId });
+  });
+
+  socket.on('disconnect', () => {
+    onlineUsers.delete(userId);
+    io.emit('user_status', { userId, online: false });
+  });
 });
 
-server.listen(PORT, () => {
-  console.log(`聊天室服务器已启动: http://localhost:${PORT}`);
+server.listen(PORT, '0.0.0.0', () => {
+  console.log(`聊天室 Pro 已启动: http://0.0.0.0:${PORT}`);
 });
