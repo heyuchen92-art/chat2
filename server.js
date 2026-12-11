@@ -13,27 +13,46 @@ const server = http.createServer(app);
 const io = new Server(server, { maxHttpBufferSize: 6e7 });
 
 const JWT_SECRET = 'change_this_secret_key_in_production_2026';
+const ADMIN_EMAIL = 'yuchenhe08@gmail.com';
 const PORT = 3000;
 
 const uploadDir = path.join(__dirname, 'public/uploads');
+const gamesDir = path.join(__dirname, 'public/games');
 if (!fs.existsSync(uploadDir)) fs.mkdirSync(uploadDir, { recursive: true });
+if (!fs.existsSync(gamesDir)) fs.mkdirSync(gamesDir, { recursive: true });
 
-const storage = multer.diskStorage({
+// 聊天媒体文件上传（图片 & 视频）
+const mediaStorage = multer.diskStorage({
   destination: (req, file, cb) => cb(null, uploadDir),
   filename: (req, file, cb) => {
     const ext = path.extname(file.originalname) || '.bin';
     cb(null, `${Date.now()}-${Math.round(Math.random() * 1e6)}${ext}`);
   }
 });
-
-const upload = multer({
-  storage,
+const uploadMedia = multer({
+  storage: mediaStorage,
   limits: { fileSize: 50 * 1024 * 1024 },
   fileFilter: (req, file, cb) => {
-    if (file.mimetype.startsWith('image/') || file.mimetype.startsWith('video/')) {
+    if (file.mimetype.startsWith('image/') || file.mimetype.startsWith('video/')) cb(null, true);
+    else cb(new Error('仅支持上传图片或视频文件'));
+  }
+});
+
+// 管理员小游戏上传（HTML 文件）
+const gameStorage = multer.diskStorage({
+  destination: (req, file, cb) => cb(null, gamesDir),
+  filename: (req, file, cb) => {
+    cb(null, `game-${Date.now()}-${Math.round(Math.random() * 1e5)}.html`);
+  }
+});
+const uploadGame = multer({
+  storage: gameStorage,
+  limits: { fileSize: 20 * 1024 * 1024 },
+  fileFilter: (req, file, cb) => {
+    if (file.originalname.toLowerCase().endsWith('.html') || file.mimetype === 'text/html') {
       cb(null, true);
     } else {
-      cb(new Error('仅支持上传图片或视频文件'));
+      cb(new Error('请上传 .html 格式的网页小游戏文件'));
     }
   }
 });
@@ -78,7 +97,6 @@ db.serialize(() => {
     PRIMARY KEY (group_id, user_id)
   )`);
 
-  // msg_type: 'text' | 'image' | 'video' | 'system'
   db.run(`CREATE TABLE IF NOT EXISTS messages (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     sender_id INTEGER NOT NULL,
@@ -87,6 +105,14 @@ db.serialize(() => {
     msg_type TEXT DEFAULT 'text',
     content TEXT NOT NULL,
     is_recalled INTEGER DEFAULT 0,
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+  )`);
+
+  db.run(`CREATE TABLE IF NOT EXISTS games (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    title TEXT NOT NULL,
+    description TEXT DEFAULT '',
+    file_url TEXT NOT NULL,
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP
   )`);
 
@@ -102,6 +128,13 @@ function authMiddleware(req, res, next) {
   } catch {
     res.status(401).json({ error: '登录已过期' });
   }
+}
+
+function adminMiddleware(req, res, next) {
+  if (req.user?.email?.toLowerCase() !== ADMIN_EMAIL.toLowerCase()) {
+    return res.status(403).json({ error: '无管理员权限' });
+  }
+  next();
 }
 
 const onlineUsers = new Map();
@@ -129,7 +162,8 @@ app.post('/api/register', async (req, res) => {
         if (err.message.includes('users.username')) return res.status(400).json({ error: '该昵称已被占用' });
         return res.status(400).json({ error: '注册失败' });
       }
-      const user = { id: this.lastID, email: cleanEmail, username: cleanName };
+      const isAdmin = cleanEmail === ADMIN_EMAIL.toLowerCase();
+      const user = { id: this.lastID, email: cleanEmail, username: cleanName, isAdmin };
       const token = jwt.sign(user, JWT_SECRET, { expiresIn: '30d' });
       res.json({ token, user });
     }
@@ -145,13 +179,14 @@ app.post('/api/login', (req, res) => {
     const ok = await bcrypt.compare(password, row.password);
     if (!ok) return res.status(400).json({ error: '密码错误' });
 
-    const user = { id: row.id, email: row.email, username: row.username };
+    const isAdmin = row.email.toLowerCase() === ADMIN_EMAIL.toLowerCase();
+    const user = { id: row.id, email: row.email, username: row.username, isAdmin };
     const token = jwt.sign(user, JWT_SECRET, { expiresIn: '30d' });
     res.json({ token, user });
   });
 });
 
-// ================= 3. 初始化数据与好友接口 =================
+// ================= 3. 初始化数据、好友与群聊 =================
 
 app.get('/api/init-data', authMiddleware, (req, res) => {
   const userId = req.user.id;
@@ -179,7 +214,8 @@ app.get('/api/init-data', authMiddleware, (req, res) => {
       if (err) return res.status(500).json({ error: err.message });
       db.all(groupsSql, [userId], (err, groups) => {
         if (err) return res.status(500).json({ error: err.message });
-        res.json({ friends: formattedFriends, requests, groups });
+        const isAdmin = req.user.email.toLowerCase() === ADMIN_EMAIL.toLowerCase();
+        res.json({ friends: formattedFriends, requests, groups, isAdmin });
       });
     });
   });
@@ -244,8 +280,6 @@ app.post('/api/friends/respond', authMiddleware, (req, res) => {
   });
 });
 
-// ================= 4. 群聊创建、查询成员与拉人入群 =================
-
 app.post('/api/groups/create', authMiddleware, (req, res) => {
   const { name, memberIds } = req.body;
   const ownerId = req.user.id;
@@ -274,7 +308,6 @@ app.post('/api/groups/create', authMiddleware, (req, res) => {
   });
 });
 
-// 获取指定群的现有成员列表
 app.get('/api/groups/:groupId/members', authMiddleware, (req, res) => {
   const groupId = parseInt(req.params.groupId, 10);
   const sql = `
@@ -288,7 +321,6 @@ app.get('/api/groups/:groupId/members', authMiddleware, (req, res) => {
   });
 });
 
-// 创建群聊后拉新成员入群
 app.post('/api/groups/:groupId/invite', authMiddleware, (req, res) => {
   const groupId = parseInt(req.params.groupId, 10);
   const inviterId = req.user.id;
@@ -299,31 +331,25 @@ app.post('/api/groups/:groupId/invite', authMiddleware, (req, res) => {
     return res.status(400).json({ error: '请选择要邀请的好友' });
   }
 
-  // 校验群存在且当前用户已在群内
   db.get(
     'SELECT g.id, g.name, g.owner_id FROM groups g JOIN group_members gm ON g.id = gm.group_id WHERE g.id = ? AND gm.user_id = ?',
     [groupId, inviterId],
     (err, group) => {
-      if (err || !group) return res.status(403).json({ error: '你不在该群聊中，无法拉人' });
+      if (err || !group) return res.status(403).json({ error: '你不在该群聊中' });
 
       const uniqueIds = Array.from(new Set(memberIds.map(Number)));
       db.all('SELECT user_id FROM group_members WHERE group_id = ?', [groupId], (err, existingRows) => {
         const existingSet = new Set(existingRows.map(r => r.user_id));
         const toAdd = uniqueIds.filter(id => !existingSet.has(id));
-
-        if (toAdd.length === 0) {
-          return res.status(400).json({ error: '所选好友已在群聊中' });
-        }
+        if (toAdd.length === 0) return res.status(400).json({ error: '所选好友已在群聊中' });
 
         const stmt = db.prepare('INSERT OR IGNORE INTO group_members (group_id, user_id) VALUES (?, ?)');
         toAdd.forEach(uid => stmt.run(groupId, uid));
         stmt.finalize(() => {
-          // 查询新加入成员的昵称用于群内系统播报
           const placeholders = toAdd.map(() => '?').join(',');
           db.all(`SELECT id, username FROM users WHERE id IN (${placeholders})`, toAdd, (err, addedUsers) => {
             const addedNames = (addedUsers || []).map(u => u.username).join('、');
 
-            // 通知被拉入的在线用户把群聊加入左侧边栏并加入 Socket 房间
             toAdd.forEach(uid => {
               const sid = onlineUsers.get(uid);
               if (sid) {
@@ -335,7 +361,6 @@ app.post('/api/groups/:groupId/invite', authMiddleware, (req, res) => {
               }
             });
 
-            // 写入并广播入群系统通知
             const sysText = `${inviterName} 邀请了 ${addedNames} 加入群聊`;
             const createdAt = new Date().toISOString();
             db.run(
@@ -356,7 +381,7 @@ app.post('/api/groups/:groupId/invite', authMiddleware, (req, res) => {
               }
             );
 
-            res.json({ message: `已成功邀请 ${addedNames} 加入群聊` });
+            res.json({ message: `已邀请 ${addedNames} 加入群聊` });
           });
         });
       });
@@ -364,9 +389,62 @@ app.post('/api/groups/:groupId/invite', authMiddleware, (req, res) => {
   );
 });
 
-// 媒体上传接口（图片 & 视频）
+// ================= 4. 管理员小游戏管理 API =================
+
+// 获取所有小游戏列表
+app.get('/api/games', authMiddleware, (req, res) => {
+  db.all('SELECT * FROM games ORDER BY id DESC', [], (err, rows) => {
+    if (err) return res.status(500).json({ error: err.message });
+    res.json({ games: rows });
+  });
+});
+
+// 管理员上传 HTML 小游戏
+app.post('/api/games/upload', authMiddleware, adminMiddleware, (req, res) => {
+  uploadGame.single('gameFile')(req, res, (err) => {
+    if (err) return res.status(400).json({ error: err.message || '上传失败' });
+    if (!req.file) return res.status(400).json({ error: '请选择 .html 小游戏文件' });
+
+    const title = (req.body.title || '').trim() || req.file.originalname.replace(/\.html$/i, '');
+    const description = (req.body.description || '').trim();
+    const fileUrl = `/games/${req.file.filename}`;
+
+    db.run(
+      'INSERT INTO games (title, description, file_url) VALUES (?, ?, ?)',
+      [title, description, fileUrl],
+      function (err) {
+        if (err) return res.status(500).json({ error: '保存小游戏失败' });
+        const game = { id: this.lastID, title, description, file_url: fileUrl };
+        io.emit('games_updated');
+        res.json({ game });
+      }
+    );
+  });
+});
+
+// 管理员删除小游戏
+app.delete('/api/games/:id', authMiddleware, adminMiddleware, (req, res) => {
+  const gameId = parseInt(req.params.id, 10);
+  db.get('SELECT * FROM games WHERE id = ?', [gameId], (err, game) => {
+    if (err || !game) return res.status(404).json({ error: '小游戏不存在' });
+
+    if (game.file_url && game.file_url.startsWith('/games/')) {
+      const fullPath = path.join(__dirname, 'public', game.file_url);
+      fs.unlink(fullPath, () => {});
+    }
+
+    db.run('DELETE FROM games WHERE id = ?', [gameId], (err) => {
+      if (err) return res.status(500).json({ error: '删除失败' });
+      io.emit('games_updated');
+      res.json({ message: '已删除小游戏' });
+    });
+  });
+});
+
+// ================= 5. 媒体上传、历史记录与语音房间查询 =================
+
 app.post('/api/upload', authMiddleware, (req, res) => {
-  upload.single('media')(req, res, (err) => {
+  uploadMedia.single('media')(req, res, (err) => {
     if (err) return res.status(400).json({ error: err.message || '上传失败' });
     if (!req.file) return res.status(400).json({ error: '未选择文件' });
     const msgType = req.file.mimetype.startsWith('video/') ? 'video' : 'image';
@@ -374,7 +452,6 @@ app.post('/api/upload', authMiddleware, (req, res) => {
   });
 });
 
-// 获取历史消息
 app.get('/api/messages/:chatType/:targetId', authMiddleware, (req, res) => {
   const userId = req.user.id;
   const { chatType } = req.params;
@@ -404,7 +481,7 @@ app.get('/api/voice-room/:roomKey', authMiddleware, (req, res) => {
   res.json({ members });
 });
 
-// ================= 5. Socket.IO 实时通信、撤回与 WebRTC 信令 =================
+// ================= 6. Socket.IO 实时通信、正在输入、撤回与 WebRTC =================
 
 io.use((socket, next) => {
   const token = socket.handshake.auth.token;
@@ -428,6 +505,29 @@ io.on('connection', (socket) => {
     if (!err && rows) rows.forEach(r => socket.join(`group_${r.group_id}`));
   });
 
+  // -------- 对方正在输入状态转发 --------
+  socket.on('typing', ({ chatType, targetId, isTyping }) => {
+    const payload = {
+      senderId: userId,
+      senderName: username,
+      chatType,
+      targetId,
+      isTyping: Boolean(isTyping)
+    };
+
+    if (chatType === 'public') {
+      socket.broadcast.emit('user_typing', payload);
+    } else if (chatType === 'group') {
+      socket.to(`group_${targetId}`).emit('user_typing', payload);
+    } else if (chatType === 'private') {
+      const targetSocket = onlineUsers.get(targetId);
+      if (targetSocket) {
+        io.to(targetSocket).emit('user_typing', payload);
+      }
+    }
+  });
+
+  // 发送消息
   socket.on('send_message', ({ chatType, targetId, msgType = 'text', content }) => {
     if (!content || !content.trim()) return;
     const cleanContent = content.trim();
@@ -463,6 +563,7 @@ io.on('connection', (socket) => {
     );
   });
 
+  // 消息撤回
   socket.on('recall_message', ({ messageId }) => {
     db.get('SELECT * FROM messages WHERE id = ?', [messageId], (err, msg) => {
       if (err || !msg || msg.sender_id !== userId || msg.is_recalled || msg.msg_type === 'system') return;
@@ -590,5 +691,5 @@ io.on('connection', (socket) => {
 });
 
 server.listen(PORT, '0.0.0.0', () => {
-  console.log(`聊天室 Pro v4.1 已启动: http://0.0.0.0:${PORT}`);
+  console.log(`聊天室 Pro v5.0 已启动: http://0.0.0.0:${PORT}`);
 });
