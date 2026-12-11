@@ -89,6 +89,8 @@
     .voice-call-btn:hover { background: #06ad56; }
     .voice-call-btn.group-voice { background: #3b82f6; }
     .voice-call-btn.group-voice:hover { background: #2563eb; }
+    .voice-call-btn.invite-btn { background: #f59e0b; }
+    .voice-call-btn.invite-btn:hover { background: #d97706; }
 
     /* 群聊顶部多人语音状态条 */
     #group-voice-bar {
@@ -118,9 +120,9 @@
     .msg-row.other .msg-bubble { background: #fff; color: #222; border-top-left-radius: 2px; box-shadow: 0 1px 2px rgba(0,0,0,0.05); }
     .msg-image { max-width: 240px; max-height: 240px; border-radius: 8px; cursor: pointer; display: block; }
     .msg-video { max-width: 300px; max-height: 240px; border-radius: 8px; display: block; background: #000; }
-    .recalled-notice {
-      align-self: center; font-size: 12px; color: #9ca3af; background: #e5e7eb;
-      padding: 3px 12px; border-radius: 12px;
+    .system-notice {
+      align-self: center; font-size: 12px; color: #6b7280; background: #e5e7eb;
+      padding: 4px 12px; border-radius: 12px;
     }
 
     /* 表情面板 */
@@ -154,14 +156,18 @@
       justify-content: center; align-items: center; z-index: 100;
     }
     .modal-box {
-      background: #fff; padding: 24px; border-radius: 12px; width: 340px; box-shadow: 0 10px 30px rgba(0,0,0,0.2);
+      background: #fff; padding: 24px; border-radius: 12px; width: 360px; box-shadow: 0 10px 30px rgba(0,0,0,0.2);
     }
     .modal-box h3 { margin-bottom: 14px; font-size: 17px; color: #222; }
     .modal-box input[type="text"] {
       width: 100%; padding: 10px; border: 1px solid #ddd; border-radius: 6px; margin-bottom: 12px; outline: none;
     }
-    .member-select-list { max-height: 180px; overflow-y: auto; border: 1px solid #eee; border-radius: 6px; padding: 8px; margin-bottom: 14px; }
+    .member-select-list { max-height: 190px; overflow-y: auto; border: 1px solid #eee; border-radius: 6px; padding: 8px; margin-bottom: 14px; }
     .member-option { display: flex; align-items: center; gap: 8px; padding: 6px 4px; font-size: 14px; }
+    .existing-members-box {
+      display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; max-height: 80px; overflow-y: auto;
+    }
+    .existing-tag { background: #f3f4f6; color: #374151; font-size: 12px; padding: 3px 8px; border-radius: 10px; }
     .modal-btns { display: flex; justify-content: flex-end; gap: 10px; }
     .modal-btns button { padding: 8px 16px; border: none; border-radius: 6px; cursor: pointer; font-size: 13px; }
 
@@ -229,12 +235,12 @@
       <div class="chat-header">
         <div class="chat-header-title" id="chat-title">🌐 公共聊天大厅</div>
         <div class="header-actions">
+          <button class="voice-call-btn invite-btn" id="invite-group-btn" style="display: none;" onclick="openInviteModal()">➕ 拉人</button>
           <button class="voice-call-btn" id="private-voice-btn" style="display: none;" onclick="startPrivateVoiceCall()">📞 语音通话</button>
           <button class="voice-call-btn group-voice" id="group-voice-btn" onclick="joinGroupVoice()">🎙️ 群语音</button>
         </div>
       </div>
 
-      <!-- 群语音状态栏 -->
       <div id="group-voice-bar">
         <div class="voice-members-tags" id="voice-members-tags"></div>
         <div class="voice-bar-btns" id="voice-bar-btns"></div>
@@ -242,7 +248,6 @@
 
       <div class="messages-box" id="messages-box"></div>
 
-      <!-- 表情包面板 -->
       <div class="emoji-picker" id="emoji-picker"></div>
 
       <div class="input-area">
@@ -262,11 +267,26 @@
     <div class="modal-box">
       <h3>创建新群聊</h3>
       <input type="text" id="group-name-input" placeholder="请输入群聊名称..." />
-      <div style="font-size: 12px; color: #666; margin-bottom: 6px;">选择要拉入的好友：</div>
+      <div style="font-size: 12px; color: #666; margin-bottom: 6px;">选择要拉入的好友（创建后也可随时拉人）：</div>
       <div class="member-select-list" id="group-member-list"></div>
       <div class="modal-btns">
         <button style="background: #eee;" onclick="closeGroupModal()">取消</button>
         <button style="background: #07c160; color: #fff;" onclick="createGroup()">创建</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 群聊拉人弹窗 -->
+  <div class="modal-overlay" id="invite-modal">
+    <div class="modal-box">
+      <h3>邀请好友加入群聊</h3>
+      <div style="font-size: 12px; color: #666; margin-bottom: 6px;">当前群成员：</div>
+      <div class="existing-members-box" id="existing-group-members"></div>
+      <div style="font-size: 12px; color: #666; margin-bottom: 6px;">选择要邀请的新好友：</div>
+      <div class="member-select-list" id="invite-friend-list"></div>
+      <div class="modal-btns">
+        <button style="background: #eee;" onclick="closeInviteModal()">取消</button>
+        <button style="background: #f59e0b; color: #fff;" onclick="submitInviteMembers()">确认邀请</button>
       </div>
     </div>
   </div>
@@ -307,7 +327,6 @@
     let groups = [];
     let unreadCounts = {};
 
-    // 一对一 WebRTC 状态
     let peerConnection = null;
     let localStream = null;
     let activeCallPeerId = null;
@@ -315,10 +334,9 @@
     let callTimerInterval = null;
     let isMuted = false;
 
-    // 群聊多人 WebRTC 状态
     let activeVoiceRoomKey = null;
     let groupLocalStream = null;
-    let groupPeerConnections = {}; // peerUserId -> RTCPeerConnection
+    let groupPeerConnections = {};
     let isGroupMuted = false;
 
     const rtcConfig = { iceServers: [{ urls: 'stun:stun.l.google.com:19302' }] };
@@ -330,27 +348,23 @@
       canvas.height = 64;
       const ctx = canvas.getContext('2d');
 
-      // 绘制绿色聊天气泡底图
       ctx.fillStyle = '#07c160';
       ctx.beginPath();
       ctx.roundRect(4, 8, 52, 46, 14);
       ctx.fill();
 
-      // 气泡小尾巴
       ctx.beginPath();
       ctx.moveTo(14, 52);
       ctx.lineTo(8, 60);
       ctx.lineTo(24, 54);
       ctx.fill();
 
-      // 气泡内白色对话点
       ctx.fillStyle = '#ffffff';
       ctx.beginPath();
       ctx.arc(21, 31, 4, 0, Math.PI * 2);
       ctx.arc(39, 31, 4, 0, Math.PI * 2);
       ctx.fill();
 
-      // 如果有未读消息，右上角绘制醒目小红点 + 数字
       if (totalUnread > 0) {
         const text = totalUnread > 99 ? '99+' : String(totalUnread);
         const radius = text.length > 2 ? 18 : 15;
@@ -403,7 +417,6 @@
       } catch {}
     }
 
-    // 页面切回前台时，清除当前所在会话的未读红点
     document.addEventListener('visibilitychange', () => {
       if (!document.hidden && currentUser) {
         const currentKey = `${currentChat.type}_${currentChat.id}`;
@@ -415,7 +428,6 @@
       }
     });
 
-    // 初始化默认图标与表情面板
     updateTabFaviconBadge(0);
     const picker = document.getElementById('emoji-picker');
     EMOJIS.forEach(em => {
@@ -479,7 +491,6 @@
       socket = io({ auth: { token } });
       socket.on('connect_error', () => logout());
 
-      // 接收新消息
       socket.on('receive_message', (msg) => {
         let contextKey = '';
         if (msg.chat_type === 'public') contextKey = 'public_0';
@@ -494,8 +505,7 @@
 
         if (contextKey === currentKey) {
           appendMessage(msg);
-          // 如果当前页面处于后台标签页，也计入标签页小红点并响铃
-          if (document.hidden && !isSelf) {
+          if (document.hidden && !isSelf && msg.msg_type !== 'system') {
             unreadCounts[contextKey] = (unreadCounts[contextKey] || 0) + 1;
             updateBadge(contextKey);
             refreshGlobalUnreadIndicator();
@@ -509,18 +519,16 @@
         }
       });
 
-      // 消息被撤回通知
       socket.on('message_recalled', ({ messageId, senderId, senderName }) => {
         const msgEl = document.getElementById(`msg-${messageId}`);
         if (msgEl) {
           const who = senderId === currentUser.id ? '你' : escapeHtml(senderName);
-          msgEl.outerHTML = `<div class="recalled-notice">${who} 撤回了一条消息</div>`;
+          msgEl.outerHTML = `<div class="system-notice">${who} 撤回了一条消息</div>`;
         }
       });
 
       socket.on('recall_error', ({ message }) => alert(message));
 
-      // 好友与群聊状态更新
       socket.on('friend_request', (req) => {
         renderFriendRequest(req);
         playNotificationSound();
@@ -543,7 +551,7 @@
         }
       });
 
-      // -------- 一对一 WebRTC 信令 --------
+      // 一对一 WebRTC 信令
       socket.on('incoming_call', ({ fromUserId, fromUsername, offer }) => {
         if (activeCallPeerId || activeVoiceRoomKey) return;
         activeCallPeerId = fromUserId;
@@ -572,7 +580,7 @@
 
       socket.on('call_ended', () => cleanupPrivateCall());
 
-      // -------- 群聊多人 WebRTC 语音房间信令 --------
+      // 群聊多人 WebRTC 信令
       socket.on('voice_room_updated', ({ roomKey, members }) => {
         const currentKey = `${currentChat.type}_${currentChat.id}`;
         if (roomKey === currentKey || roomKey === activeVoiceRoomKey) {
@@ -717,10 +725,11 @@
       }
     }
 
+    // 创建群聊弹窗
     function openGroupModal() {
       const list = document.getElementById('group-member-list');
       list.innerHTML = friends.length === 0
-        ? '<div style="color:#999;font-size:13px;">暂无好友，请先添加好友</div>'
+        ? '<div style="color:#999;font-size:13px;">暂无好友，也可先创建空群后再拉人</div>'
         : friends.map(f => `
           <label class="member-option">
             <input type="checkbox" value="${f.id}" />
@@ -753,9 +762,63 @@
       selectChat('group', data.group.id, `👥 ${data.group.name}`);
     }
 
+    // ================= 群聊创建后随时拉人弹窗 =================
+    async function openInviteModal() {
+      if (currentChat.type !== 'group') return;
+      const groupId = currentChat.id;
+
+      const res = await fetch(`/api/groups/${groupId}/members`, {
+        headers: { 'Authorization': `Bearer ${token}` }
+      });
+      const data = await res.json();
+      const existingMembers = data.members || [];
+      const existingIds = new Set(existingMembers.map(m => m.id));
+
+      // 展示当前已在群的成员
+      const existingBox = document.getElementById('existing-group-members');
+      existingBox.innerHTML = existingMembers
+        .map(m => `<span class="existing-tag">${escapeHtml(m.username)}</span>`)
+        .join('');
+
+      // 过滤出尚未加入该群的好友
+      const availableFriends = friends.filter(f => !existingIds.has(f.id));
+      const inviteList = document.getElementById('invite-friend-list');
+      inviteList.innerHTML = availableFriends.length === 0
+        ? '<div style="color:#999;font-size:13px;">所有好友均已在该群聊中</div>'
+        : availableFriends.map(f => `
+          <label class="member-option">
+            <input type="checkbox" value="${f.id}" />
+            <span>${escapeHtml(f.username)} (${escapeHtml(f.email)})</span>
+          </label>
+        `).join('');
+
+      document.getElementById('invite-modal').style.display = 'flex';
+    }
+
+    function closeInviteModal() {
+      document.getElementById('invite-modal').style.display = 'none';
+    }
+
+    async function submitInviteMembers() {
+      if (currentChat.type !== 'group') return;
+      const checked = Array.from(document.querySelectorAll('#invite-friend-list input:checked')).map(el => el.value);
+      if (checked.length === 0) return alert('请至少选择一位好友');
+
+      const res = await fetch(`/api/groups/${currentChat.id}/invite`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` },
+        body: JSON.stringify({ memberIds: checked })
+      });
+      const data = await res.json();
+      if (!res.ok) return alert(data.error || '邀请失败');
+
+      closeInviteModal();
+    }
+
     async function selectChat(type, id, title) {
       currentChat = { type, id, title };
       document.getElementById('chat-title').innerText = title;
+      document.getElementById('invite-group-btn').style.display = type === 'group' ? 'flex' : 'none';
       document.getElementById('private-voice-btn').style.display = type === 'private' ? 'flex' : 'none';
       document.getElementById('group-voice-btn').style.display = (type === 'group' || type === 'public') ? 'flex' : 'none';
       document.getElementById('emoji-picker').style.display = 'none';
@@ -769,7 +832,6 @@
         el.classList.toggle('active', el.dataset.key === key);
       });
 
-      // 查询当前群语音房间是否有人在通话
       if (type === 'group' || type === 'public') {
         const vr = await fetch(`/api/voice-room/${key}`, { headers: { 'Authorization': `Bearer ${token}` } });
         const vrData = await vr.json();
@@ -807,7 +869,6 @@
       document.getElementById('emoji-picker').style.display = 'none';
     }
 
-    // 上传并发送图片或视频
     async function uploadAndSendMedia(event) {
       const file = event.target.files[0];
       if (!file) return;
@@ -839,7 +900,13 @@
       const box = document.getElementById('messages-box');
       if (msg.is_recalled) {
         const who = msg.sender_id === currentUser.id ? '你' : escapeHtml(msg.sender_name);
-        box.insertAdjacentHTML('beforeend', `<div class="recalled-notice">${who} 撤回了一条消息</div>`);
+        box.insertAdjacentHTML('beforeend', `<div class="system-notice">${who} 撤回了一条消息</div>`);
+        box.scrollTop = box.scrollHeight;
+        return;
+      }
+
+      if (msg.msg_type === 'system') {
+        box.insertAdjacentHTML('beforeend', `<div class="system-notice">${escapeHtml(msg.content)}</div>`);
         box.scrollTop = box.scrollHeight;
         return;
       }
@@ -882,7 +949,7 @@
       badge.style.display = count > 0 ? 'inline-block' : 'none';
     }
 
-    // ================= 1. 群聊多人 WebRTC 语音通话 =================
+    // ================= 群聊多人 WebRTC 语音通话 =================
 
     async function joinGroupVoice() {
       if (activeCallPeerId) return alert('请先结束当前一对一通话');
@@ -980,7 +1047,7 @@
       document.getElementById('group-voice-bar').style.display = 'none';
     }
 
-    // ================= 2. 一对一私聊 WebRTC 语音通话 =================
+    // ================= 一对一私聊 WebRTC 语音通话 =================
 
     async function startPrivateVoiceCall() {
       if (currentChat.type !== 'private') return;
